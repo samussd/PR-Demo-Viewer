@@ -566,8 +566,11 @@ void HudVehicleInformation::updateVehicleAngles(world::IObject* vehicle)
         const double vy = velocity.y;
         const double vz = velocity.z;
         const int speed = static_cast<int>(std::sqrt((vx * vx + vy * vy) + vz * vz));   // fsqrt, fistp
+        // [CHOSEN, not recovered] OpenPR: PR's game shows the speed times 7 / 2 (about km/h,
+        // rounded down) rather than times 10.
         assignString(m_speedString,                                     // +0x280
-                     formatString("%i", speed * 10).c_str());           // *10 after the truncation
+                     formatString("%i", openpr::isActive() ? speed * 7 / 2
+                                                           : speed * 10).c_str());   // *10 after the truncation
 
         // m_physicsNode is RE-read and the velocity fetched a second time (78CE1E), as shipped.
         const Vec3& climb =
