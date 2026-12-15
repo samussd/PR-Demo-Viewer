@@ -309,6 +309,19 @@ void hideInCinematicView(Bf2HudBuilder& builder, meme::System& system, const std
         builder.setActiveObject(node.parent, node.name);
         builder.setNodeLogicShowVariable("AND", "DemoCinematicView", 0);
     }
+    // OpenPR: Project Reality's small map, which the vehicles with a map show. Its map node hangs
+    // on MapSplit and its frame on IngameHudRight, outside the parents above, and both show by
+    // GuiIndex, a keep variable. The view hides the small map and keeps the big one: the logic
+    // reads left to right, so "AND not cinematic, OR MapFullSize" lets the full-size map through.
+    if (system.findNamedObject("Minimap") && system.findNamedObject("MinimapCullNode")) {
+        builder.setActiveObject("MapSplit", "Minimap");
+        builder.setNodeLogicShowVariable("AND", "DemoCinematicView", 0);
+        builder.setNodeLogicShowVariable("OR", "MapFullSize", 1);
+    }
+    if (system.findNamedObject("MiniMapSplit") && system.findNamedObject("MiniMapSplitCullNode")) {
+        builder.setActiveObject("IngameHudRight", "MiniMapSplit");
+        builder.setNodeLogicShowVariable("AND", "DemoCinematicView", 0);
+    }
 }
 
 // ---- the names and health bars over the world ----
