@@ -6156,8 +6156,11 @@ void Bf2MenuMapNode::update(float delta)
         // the node's own transform, eased toward the target pose -----------------------
         // the offsets are half an 800x600 screen. getPosition()/getSize() are re-called at
         // every step rather than cached, as shipped.
+        // [CHOSEN, not recovered] OpenPR: the small map follows its frame to the window's right
+        // edge (see hudSideShift).
+        const float sideShift = m_expandedMap ? 0.0f : hfe::openpr::hudSideShift();
         easeToward(getPosition().y, m_field780.y + 300.0f, 0.1f, delta, -6.0f, demoSnap);
-        easeToward(getPosition().x, m_field780.x + 400.0f, 0.1f, delta, -6.0f, demoSnap);
+        easeToward(getPosition().x, m_field780.x + 400.0f + sideShift, 0.1f, delta, -6.0f, demoSnap);
         easeToward(getSize().y,     m_field778.y,          0.1f, delta, -6.0f, demoSnap);
         easeToward(getSize().x,     m_field778.x,          0.1f, delta, -6.0f, demoSnap);
 

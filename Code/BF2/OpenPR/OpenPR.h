@@ -58,6 +58,12 @@ float strategicIconSize(const void* strategicComponentTemplate);
 // them out by half the extra width, left or right. Ref2System::prepareRenderView calls it each frame.
 void alignHudSides(meme::System& hud, float hudWidth);
 
+// How far alignHudSides last moved the right side out (0 at 4:3, or when PR is not active). PR's
+// small map is a map node hung in the middle (MapSplit), placed by its offset from the centre, and
+// its frame hangs on IngameHudRight: Bf2MenuMapNode adds this to the small map's place, so the map
+// stays inside its frame at the window's right edge.
+float hudSideShift();
+
 } } }
 
 #endif

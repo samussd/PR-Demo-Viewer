@@ -479,11 +479,21 @@ void update()
     }
 }
 
+namespace {
+float s_hudSideShift = 0.0f;
+}
+
+float hudSideShift()
+{
+    return isActive() ? s_hudSideShift : 0.0f;
+}
+
 void alignHudSides(meme::System& hud, float hudWidth)
 {
     if (!isActive())
         return;
     const float shift = 0.5f * (hudWidth - 800.0f);
+    s_hudSideShift = shift;
     static const char* const names[] = { "IngameHudLeft", "IngameHudLeftTop", "IngameHudRight",
                                          "IngameHudRightTop" };
     for (int i = 0; i < 4; ++i) {
