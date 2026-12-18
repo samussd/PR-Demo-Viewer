@@ -10,6 +10,7 @@ Windows, without opening the game itself.
 - Opens any `.bf2demo` recorded by the PR client, with the list of your demos, their maps and dates.
 - Seek anywhere on a progress bar that marks captures, vehicles lost, deaths and kills.
 - The game's scoreboard, with both teams' squads, scores and kits: click a name to follow that player.
+- The big map with both teams on it: right-click for the pointer, then click a player to follow him.
 - The list of players in the order the camera goes through them: drag a name to change it.
 - 0.25x to 8x speed, pause, -10 s / +10 s.
 - Free, third-person and first-person cameras. The third-person one can lock to a vehicle, its turret or its
@@ -93,7 +94,7 @@ mouse sensitivity, or takes these from the selected PR profile.
 | V | Players' names |
 | H | Health bars over the players and the vehicles |
 | Tab (hold) | Scoreboard: click a name to follow that player |
-| M, N | Big map, minimap zoom |
+| M, N | Big map, minimap zoom; on the big map a right click brings the pointer out: click a player to follow him |
 
 [docs/demo-viewer.md](docs/demo-viewer.md) describes everything the viewer adds to the engine.
 

@@ -5212,11 +5212,44 @@ bool Bf2MenuMapNode::pickSpawnGroup(float scale, hfe::Vec2 position, float maxDi
     return true;
 }
 
+// [CHOSEN, not recovered] See the header. The pointer is tested and mapped as onEvent1 does for a
+// press (3.2 to 3.5), and the player picked as at 3.8b, by the engine's own icon radius. A demo
+// draws both teams on the map, so either can be picked.
+int Bf2MenuMapNode::demoPlayerUnderPointer(System* system)
+{
+    if (!system || !m_expandedMap || m_overheadZoomActive || !mapShowsBothTeams())
+        return -1;
+    const hfe::Vec2& size = getSize();
+    const hfe::Vec2& nodePosition = getPosition();
+    const float* const pointer = system->getPointerPosition();
+    const float relativeX = pointer[0] - ((nodePosition.x + size.x * 0.5f) - system->getWidth() * 0.5f);
+    const float relativeY = pointer[1] - ((nodePosition.y + size.y * 0.5f) - system->getHeight() * 0.5f);
+    if (!(std::fabs(relativeX) < size.x * 0.5f && std::fabs(relativeY) < size.y * 0.5f))
+        return -1;
+    const hfe::Vec2 position = mapPointerToMapCoordinates(
+        hfe::Vec2{relativeX, relativeY},
+        hfe::Vec2{1.0f / m_fieldb5c.height, 1.0f / m_fieldb5c.width});   // crossed, as onEvent1
+    return pickPlayer(m_worldToMapScale, position.x, position.y, 3.4028235e38f);
+}
+
 // see the note at the top of this block for the four
 // arms that stop.
 bool Bf2MenuMapNode::onEvent1(System* system, const Rect*, const NodeState*,
                               int first, int, int)
 {
+    // [CHOSEN, not recovered] Demo playback: a left press on a player's icon on the big map follows
+    // him and closes the map, as a click on his scoreboard row follows him
+    // (HudScoreboard::clickForDemo). A press anywhere else goes on as before.
+    if (first == 1) {
+        const int id = demoPlayerUnderPointer(system);
+        hfe::IGameClient* const client = id >= 0 && hfe::game
+            ? static_cast<hfe::IGameClient*>(hfe::game->queryInterface(hfe::IID_IGameClient)) : 0;
+        if (client && client->followDemoPlayer(id)) {
+            hfe::hudManager->setMode(0, true);
+            return true;
+        }
+    }
+
     // 3.1 the not-expanded early block, 77B56D ----------------------------------------------
     // getMode() is asked five separate times here. Every one is a shipped virtual call.
     if (!m_field06c && first != 21) {

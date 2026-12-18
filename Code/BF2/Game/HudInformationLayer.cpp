@@ -1116,7 +1116,9 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     m_demoCamRollMode = client && demoCameraRollMode();
     m_demoCamLock = client && demoCameraLock();
     updateDemoMenus(client && m_state.DemoRecInterfaceShow);
-    setDemoKeysBarOpen(client && m_state.DemoRecInterfaceShow);
+    // With the big map up the mouse buttons and wheel are the map's, not the viewer's: the right
+    // button brings its pointer out (BF2HudManager::filterGameInput), the wheel zooms it.
+    setDemoKeysBarOpen(client && (m_state.DemoRecInterfaceShow || m_state.MapFullSize));
     if (client)
         updateDemoKeys(client);
     updateDemoFov(client && m_state.DemoRecInterfaceShow);

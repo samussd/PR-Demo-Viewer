@@ -161,7 +161,8 @@ bool BF2HudManager::filterGameInput(io::GameInput& input)
         }
         goto commonTail;
     }
-    if (pressed(16)) {
+    // [CHOSEN, not recovered] A demo has no spawn screen: its right button is the big map's (below).
+    if (pressed(16) && !game->isPlayingDemo()) {
         if (getMode() != 0 && getMode() != 9 && getMode() != 2 && getMode() != 10) {
             cacheMouseInput(false); goto commonTail;
         }
@@ -209,8 +210,23 @@ bool BF2HudManager::filterGameInput(io::GameInput& input)
         if (getMode() != 2) setMode(0, false);
         // [CHOSEN, not recovered] With no rose open, a playing demo hides the HUD pointer: it is
         // otherwise left enabled from start-up, and the demo controls rose now draws a visible
-        // one that only belongs to the rose.
-        if (m_field15c) disablePointer();
+        // one that only belongs to the rose. On the big map a right click (GIAltOk, the button
+        // that brings the scoreboard's mouse out in a live game) shows it and a second one hides
+        // it; while it is out a click on a player's icon follows him (Bf2MenuMapNode::onEvent1).
+        // Closing the map hides it.
+        static bool s_rightWasDown = false;
+        static bool s_mapPointer = false;
+        const bool rightDown = pressed(16);
+        if (getMode() != 2)
+            s_mapPointer = false;
+        else if (rightDown && !s_rightWasDown)
+            s_mapPointer = !s_mapPointer;
+        s_rightWasDown = rightDown;
+        if (s_mapPointer) {
+            if (!m_field15c) enablePointer(m_field168, 2);
+        } else if (m_field15c) {
+            disablePointer();
+        }
         goto commonTail;
     }
     if (pressed(35)) {

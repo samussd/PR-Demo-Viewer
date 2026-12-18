@@ -114,6 +114,9 @@ public:
     void setExpanded(bool expanded);
     bool isExpandedMap() { return m_expandedMap; }        // 7728F0, complete MOV AL,[ECX+68E];RET
     int getCloseToControlPointTeam() const { return m_fielda70; } // [INFERRED] name; 772D70 MOV EAX,[ECX+A70];RET
+    // [CHOSEN, not recovered] During demo playback, the player whose icon on the big map is under the
+    // HUD pointer, or -1 (off the map, no icon there, or not a demo).
+    int demoPlayerUnderPointer(System* system);
 private:
     friend class hfe::HudInformationLayer;
     friend class hfe::hud::BF2HudManager;

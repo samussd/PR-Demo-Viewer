@@ -73,7 +73,7 @@ through, on PR's scale (its default is 1).
 | V | Players' names |
 | H | Health bars over the players and the vehicles |
 | Q (commo rose) | Demo controls: restart (seeks to 0:00), 0.25x, -10 s, +10 s, and the game's other actions; the bar's buttons and the list of players |
-| M, N | Big map and minimap zoom, for the followed player |
+| M, N | Big map and minimap zoom, for the followed player. On the big map a right click brings the pointer out (see below) |
 | Tab (hold) | Scoreboard, with the pointer out: a click on a name follows that player (see below) |
 
 ## Scoreboard
@@ -86,6 +86,14 @@ A click on a name, on any page, follows that player in the view of the moment: i
 to his first person, and the free camera goes to third person. A dead player can be chosen too; one who
 has not spawned since he joined leaves the view where it is until he does. The spectator's movement keys
 and Space still work while the scoreboard is open.
+
+## Big map
+
+It shows every player and vehicle of both teams. A right click brings the pointer out and a second one
+puts it away; closing the map puts it away too. With the pointer out, a click on a player's icon follows
+him in the view of the moment, as a click on the scoreboard does, and closes the map; a click anywhere
+else does nothing. While the big map is up the viewer's mouse buttons and wheel do nothing else (the
+right button is the map's); with the pointer away the mouse still turns the camera.
 
 ## List of players
 
@@ -236,7 +244,7 @@ The `demo.*` commands added by the viewer:
 | `demo.setLockPart <0..3>` | What the lock holds to: 0 Auto; 1 to 3 the vehicle, its turret and its muzzle, or on foot the head, the torso and the weapon |
 | `demo.setPlayerFlight <0..3>` | From player to player: a cut, a jump, straight, up over the map |
 | `demo.togglePlayerFlightMenu` | Opens and closes the bar's list of those |
-| `demo.followPlayer <id>` | Follow a player, as a click on the scoreboard does |
+| `demo.followPlayer <id>` | Follow a player, as a click on the scoreboard or the big map does |
 | `demo.setFov <5..160>` | Field of view (90 = the original) |
 | `demo.setFogLevel <0..3>` | Fog level |
 | `demo.toggleSightLine` | Followed player's line of sight |
