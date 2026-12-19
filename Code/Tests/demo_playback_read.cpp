@@ -284,6 +284,55 @@ void checkWithoutRig(DemoRecorder& rec)
     rec.demoSpectatorCamera = rig;
 }
 
+// [CHOSEN, not recovered] A demo cut short (a copy of one still being recorded, or one whose
+// recording stopped):
+// every prefix of the compressed file. Each one that gets past the header plays up to where its
+// bytes end, delivers a prefix of the packets unchanged, and ends.
+void checkCutCopies(const std::string& path, const std::vector<Frame>& frames)
+{
+    std::vector<unsigned char> whole;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb"))
+    {
+        unsigned char b[4096];
+        for (size_t n; (n = std::fread(b, 1, sizeof(b), f)) > 0;)
+            whole.insert(whole.end(), b, b + n);
+        std::fclose(f);
+    }
+    const std::string cut = path + ".cut";
+    const std::string con = writeConfig(cut);
+    unsigned int opened = 0;
+    unsigned int complete = 0;
+    bool ended = true;
+    bool prefix = true;
+    for (size_t n = 0; n < whole.size(); ++n)
+    {
+        std::FILE* f = std::fopen(cut.c_str(), "wb");
+        if (n)
+            std::fwrite(&whole[0], 1, n, f);
+        std::fclose(f);
+        WorldPref::resetTickCount(7);
+        DemoRecorder rec(con);
+        if (!rec.renderMode)
+            continue;                                  // the header itself is cut
+        ++opened;
+        unsigned int empty = 0;
+        const std::vector<Delivery> got = drain(rec, &empty);
+        ended = ended && rec.endOfStream;
+        prefix = prefix && got.size() <= frames.size();
+        for (size_t i = 0; i < got.size() && i < frames.size(); ++i)
+            prefix = prefix && got[i].data == frames[i].data;
+        if (got.size() == frames.size())
+            ++complete;
+    }
+    std::fprintf(stderr, "[check] %u cut copies of %u bytes opened, %u with every packet\n", opened,
+                 (unsigned)whole.size(), complete);
+    check(opened > 0, "cut copies past the header open");
+    check(ended, "every cut copy ends");
+    check(prefix, "every cut copy delivers the first packets unchanged");
+    std::remove(con.c_str());
+    std::remove(cut.c_str());
+}
+
 int syntheticCheck()
 {
     char tmp[512];
@@ -371,6 +420,8 @@ int syntheticCheck()
     for (size_t i = 0; i < again.size() && i < frames.size(); ++i)
         check(again[i].data == frames[i].data, "restarted packet payload matches");
     check(emptyAgain == empty, "the restarted stream waits on the same ticks");
+
+    checkCutCopies(path, frames);
 
     std::remove(con.c_str());
     std::remove(path.c_str());

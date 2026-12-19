@@ -590,8 +590,17 @@ bool DemoRecorder::readNextFrameHeader()
 {
     if (!zStreamFile->getAvailableBytes())
         return false;
-    playbackStreamBytes += zStreamFile->read(&frameTick, 4);      // [CHOSEN] checkpoint position
-    playbackStreamBytes += zStreamFile->read(&frameSize, 4);
+    const unsigned int tickBytes = zStreamFile->read(&frameTick, 4);
+    const unsigned int sizeBytes = zStreamFile->read(&frameSize, 4);
+    playbackStreamBytes += tickBytes + sizeBytes;                  // [CHOSEN] checkpoint position
+    // [CHOSEN, not recovered] A demo cut short (a copy of one still being recorded) ends where its
+    // bytes end. The zlib reader never reaches its end there, so without this the last header read
+    // stays in place: a special packet (-2) would then be handled again forever.
+    if (tickBytes != 4 || sizeBytes != 4)
+    {
+        frameHeaderPending = false;
+        return false;
+    }
     if (bufferCapacity < static_cast<unsigned int>(frameSize))
     {
         frameHeaderPending = false;
