@@ -513,13 +513,17 @@ namespace {
 
 // The retail PE orders the FileChangeManager overloads as +0x14 remove(listener) and +0x18
 // remove(listener,name).  The latter is the instruction-proven call in EffectManager::resetEffects.
+// MSVC lays overloads out in reverse order of declaration, so the named one is declared first, as in
+// IO/File/FileChangeManager.h. The other way round, each call popped one argument of the two pushed
+// and resetEffects returned with broken registers: the device-loss walk lost its place in the list,
+// the back buffer was never released and Reset failed for good.
 class IFileChangeManagerPe : public IBase
 {
 public:
     virtual void slot10() = 0; // addListener; not called here
-    virtual bool removeListener(IBase* listener) = 0; // +0x14
     virtual bool removeListener(IBase* listener,
                                 const renddx9abi::HostString& name) = 0; // +0x18
+    virtual bool removeListener(IBase* listener) = 0; // +0x14
 };
 
 struct EffectNode48

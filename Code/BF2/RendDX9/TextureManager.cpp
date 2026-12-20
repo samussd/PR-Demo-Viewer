@@ -655,6 +655,9 @@ EngineTexture* TextureManager::create2DOrVolumeTexture(unsigned int w, unsigned 
         if (SUCCEEDED(hr))
             break;
 
+        if (waitForDeviceWhileLoading(g_rendererBase))
+            continue;
+
         if (hr != D3DERR_OUTOFVIDEOMEMORY && hr != E_OUTOFMEMORY)
         {
             // The non-OOM failure arm. Only R8G8B8 gets a diagnostic; everything else fails silent.
@@ -734,10 +737,11 @@ EngineTexture* TextureManager::createCubeTexture(unsigned int w, unsigned int fo
     }
 
     IDirect3DCubeTexture9* cube = 0;
-    const HRESULT hr = m_device->CreateCubeTexture(w, mips, usage,
-                                                   static_cast<D3DFORMAT>(format),
-                                                   static_cast<D3DPOOL>(m_managedTextures),
-                                                   &cube, 0);
+    HRESULT hr;
+    do
+        hr = m_device->CreateCubeTexture(w, mips, usage, static_cast<D3DFORMAT>(format),
+                                         static_cast<D3DPOOL>(m_managedTextures), &cube, 0);
+    while (FAILED(hr) && waitForDeviceWhileLoading(g_rendererBase));
     if (FAILED(hr))
     {
         ::renddx9abi::logf("TextureManager.cpp:535: Failed to create dx texture. hr=0x%08X",

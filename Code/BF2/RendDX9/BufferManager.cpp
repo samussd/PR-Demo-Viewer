@@ -20,6 +20,8 @@ namespace dice {
 namespace hfe {
 namespace dx9rend {
 
+extern void* g_rendererBase;    // dword_1023B970 - RendDX9Init.cpp
+
 extern IBase* g_Renderer;   // BF2Render.cpp - the resource counters live off it
 int bitsPerPixel(unsigned int d3dFormat); // RendDX9Types.cpp, sub_1000CD30
 
@@ -257,8 +259,11 @@ void* createVertexBuffer(void* bufferManager, unsigned int count, unsigned int s
         return 0;
 
     IDirect3DVertexBuffer9* vb = 0;
-    const long hr = bm->device()->CreateVertexBuffer(count * stride, usage, 0,
-                                                     static_cast<D3DPOOL>(bm->pool()), &vb, 0);
+    long hr;
+    do
+        hr = bm->device()->CreateVertexBuffer(count * stride, usage, 0,
+                                              static_cast<D3DPOOL>(bm->pool()), &vb, 0);
+    while (hr < 0 && waitForDeviceWhileLoading(g_rendererBase));
     if (hr < 0)
     {
         if (hr == static_cast<long>(0x8876017C) || hr == static_cast<long>(0x8007000E))
@@ -452,8 +457,11 @@ void* bufferManagerCreateIndexBuffer(unsigned int count, unsigned int usage,
     BufferManager* bm = static_cast<BufferManager*>(g_bufferManager);
     IDirect3DIndexBuffer9* ib = 0;
     const unsigned int bytes = count * static_cast<unsigned int>(bitsPerPixel(format)) / 8u;
-    const long hr = bm->device()->CreateIndexBuffer(
-        bytes, usage, static_cast<D3DFORMAT>(format), static_cast<D3DPOOL>(bm->pool()), &ib, 0);
+    long hr;
+    do
+        hr = bm->device()->CreateIndexBuffer(
+            bytes, usage, static_cast<D3DFORMAT>(format), static_cast<D3DPOOL>(bm->pool()), &ib, 0);
+    while (hr < 0 && waitForDeviceWhileLoading(g_rendererBase));
     if (hr < 0)
     {
         if (hr == static_cast<long>(0x8876017C) || hr == static_cast<long>(0x8007000E))

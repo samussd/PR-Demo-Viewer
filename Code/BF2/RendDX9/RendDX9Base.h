@@ -361,6 +361,7 @@ void  notifyDeviceLostResetListenersDestroy();   // shutdown only; no caller yet
 // Device reset and cooperative-level handling.
 bool  resetDevice(void* renderer);               // sub_10009A60, RendDX9Init.cpp:401
 bool  handleLostDevice(void* renderer);          // sub_10009BA0, the TestCooperativeLevel loop
+bool  waitForDeviceWhileLoading(void* renderer); // [CHOSEN] true when loading stopped for a lost device
 // The `renderer.vsync` / `renderer.presentAsync` / `renderer.presentSpinIfBusy` properties' pairs.
 void  rendererSetVSync(void* renderer, bool enabled);             // resets the device
 bool  rendererGetVSync(const void* renderer);

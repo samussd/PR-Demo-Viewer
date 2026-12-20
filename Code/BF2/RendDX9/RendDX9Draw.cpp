@@ -95,12 +95,18 @@ bool rendererPresent(unsigned int mode)
         if (hr == static_cast<HRESULT>(0x88760868))            // D3DERR_DEVICELOST
         {
             b[256] = 0;                                         // 0x10005C55, then falls through
-            handleLostDevice(b);                                // result discarded
+            if (!handleLostDevice(b))
+                waitForDeviceWhileLoading(b);
             return false;
         }
-        if (hr == static_cast<HRESULT>(0x88760827))            // D3DERR_DRIVERINTERNALERROR
+        // [CHOSEN, not recovered] a device whose last Reset was refused answers INVALIDCALL here, and
+        // presenting again would never end.
+        if (hr == static_cast<HRESULT>(0x88760827)             // D3DERR_DRIVERINTERNALERROR
+            || (hr == static_cast<HRESULT>(0x8876086C)         // D3DERR_INVALIDCALL
+                && device()->TestCooperativeLevel() != 0))
         {
-            handleLostDevice(b);
+            if (!handleLostDevice(b))
+                waitForDeviceWhileLoading(b);
             return false;
         }
         if (hr == static_cast<HRESULT>(0x8876021C))            // D3DERR_WASSTILLDRAWING

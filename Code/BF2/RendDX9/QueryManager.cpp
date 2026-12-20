@@ -99,6 +99,9 @@ void Query::releaseD3DQuery()
     if (m_d3dQuery)
         m_d3dQuery->Release();
     m_d3dQuery = 0;
+    // [CHOSEN, not recovered] a fence issued on it has nothing left to wait for. The flag used to
+    // outlive the query when the device stayed lost after the release, and the frame's wait read null.
+    m_field19 = 0;
 }
 
 

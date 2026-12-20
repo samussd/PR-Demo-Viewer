@@ -356,6 +356,15 @@ Found while playing demos of mod content:
   - the ground where two levels of detail meet: the middle level began to turn into the coarsest one
     too close to the camera for the size of the ground's cells, which left thin gaps in the ground on
     large maps.
+- **Losing the video device:** when another program takes the screen (a game in full screen, a monitor
+  that turns off), Direct3D asks for everything in video memory to be released before it gives the device
+  back. `EffectManager::resetEffects` returned with broken registers, because its local copy of
+  `IFileChangeManager` declared the two `removeListener` the other way round and the call reached the
+  wrong one, so the walk that announces the loss stopped half way and the window froze for good. The call
+  is right now, and:
+  - a device that keeps refusing to come back no longer holds the window: it is asked again each frame;
+  - a fence is dropped with its query, so a device lost again during the recovery ends in no crash;
+  - loading stops until the device is back, instead of going on without one.
 - **Aiming in first person:** the recording only says that the player aims, and the viewer switched to
   the scope and its zoom at once, so the weapon disappeared while it was being raised. The weapon now goes
   up to the eye first, and the scope and the zoom come after the weapon's own delay.

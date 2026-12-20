@@ -1403,12 +1403,13 @@ bool resetDevice(void* renderer)
 }
 
 
-// Resets a device after notifying its listeners that resources were lost.
-// Returns false while the device is lost or reports an unexpected cooperative state.
-// A ready device is also reset. Failed resets retry until success or device loss;
-// listeners must release all default-pool resources before reset can succeed.
+namespace {
 
-bool handleLostDevice(void* renderer)
+// Set while the loss is announced, the device reset and its resources made again.
+bool g_recoveringDevice = false;
+
+// The loss loop of handleLostDevice, from the cooperative state it read.
+bool recoverDevice(void* renderer, HRESULT hr)
 {
     RendDX9Base* const b = baseOf(renderer);
     DeviceLostResetList& list = *reinterpret_cast<DeviceLostResetList*>(b->deviceLostList);
@@ -1416,11 +1417,7 @@ bool handleLostDevice(void* renderer)
     bool lostSent  = false;     // bl
     bool resetDone = false;     // [ebp-1]
 
-    HRESULT hr = b->device->TestCooperativeLevel();
-    if (hr == D3DERR_DEVICELOST)
-        return false;
-
-    for (;;)
+    for (unsigned int refusals = 0; refusals < 10u; )
     {
         if (hr != D3DERR_DEVICENOTRESET)
         {
@@ -1442,11 +1439,68 @@ bool handleLostDevice(void* renderer)
             lostSent  = false;
             resetDone = true;
         }
+        else
+        {
+            ++refusals;
+            ::Sleep(50);
+        }
 
         hr = b->device->TestCooperativeLevel();
         if (hr == D3DERR_DEVICELOST)
             return false;
     }
+    return false;
+}
+
+} // anonymous namespace
+
+
+// Resets a device after notifying its listeners that resources were lost.
+// Returns false while the device is lost or reports an unexpected cooperative state.
+// A ready device is also reset. Listeners must release all default-pool resources before reset can
+// succeed.
+// [CHOSEN, not recovered] A lost device rests a little per call, since no frame is drawn meanwhile and
+// the main loop would spin; and a device that keeps refusing Reset is given back to the caller after
+// half a second instead of being retried for ever, so the window keeps answering. The list remembers
+// that the loss was announced, and the next call goes on from the Reset.
+
+bool handleLostDevice(void* renderer)
+{
+    RendDX9Base* const b = baseOf(renderer);
+    HRESULT hr = b->device->TestCooperativeLevel();
+    if (hr == D3DERR_DEVICELOST)
+    {
+        ::Sleep(15);
+        return false;
+    }
+
+    g_recoveringDevice = true;
+    const bool recovered = recoverDevice(renderer, hr);
+    g_recoveringDevice = false;
+    return recovered;
+}
+
+
+// [CHOSEN, not recovered] Loading goes on between two frames of its screen, and what it creates or
+// fills without a device is a null buffer and a crash; once the loss is announced the screen itself is
+// not drawn any more, so nothing would ask for the device again. So loading stops here until the
+// device is back. Returns true when it waited, and what failed is worth doing again. False outside
+// loading, with the device in order, or inside the recovery itself.
+bool waitForDeviceWhileLoading(void* renderer)
+{
+    RendDX9Base* const b = baseOf(renderer);
+    if (g_recoveringDevice || !b || !b->device || !::dice::hfe::loadStat
+        || !*reinterpret_cast<void* const*>(::dice::hfe::loadStat))     // LoadStat +0x00, the load callback
+        return false;
+    HRESULT hr = b->device->TestCooperativeLevel();
+    if (hr == D3D_OK)
+        return false;
+    ::renddx9abi::logf("the device was lost while loading (hr=0x%08X): waiting for it",
+                       static_cast<unsigned int>(hr));
+    while (!handleLostDevice(renderer))
+        ::Sleep(50);
+    ::renddx9abi::logf("the device is back, loading goes on");
+    return true;
 }
 
 
