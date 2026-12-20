@@ -109,6 +109,14 @@ const DemoTip forward = {
     { L"Forward 10 seconds", L"Avançar 10 segundos", L"Avanzar 10 segundos", L"Вперёд на 10 секунд" },
     { L"Takes the demo 10 seconds ahead.", L"Avança a demo em 10 segundos.", L"Adelanta la demo 10 segundos.",
       L"Перематывает демо на 10 секунд вперёд." } };
+const DemoTip live = {
+    { L"Live", L"Ao vivo", L"En vivo", L"Эфир" },
+    { L"Goes to the newest moment of the round, which is still being played. Behind it, the dot is grey.",
+      L"Vai para o momento mais novo da partida, que ainda está acontecendo. Atrás dele, o ponto fica cinza.",
+      L"Va al momento más nuevo de la partida, que todavía se está jugando. Detrás de él, el punto es gris.",
+      L"Переходит к самому новому моменту раунда, который ещё идёт. Если вы отстали, точка серая." } };
+const DemoText liveWaiting = { L"Waiting for the broadcast...", L"Esperando a transmissão...",
+    L"Esperando la transmisión...", L"Ожидание трансляции..." };
 const DemoTip speed = {
     { L"Speed", L"Velocidade", L"Velocidad", L"Скорость" },
     { L"How fast the demo plays. 1x is the normal speed.", L"Velocidade em que a demo passa. 1x é a normal.",

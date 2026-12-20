@@ -35,6 +35,8 @@ bool earlier(const DemoShotEffect& a, const DemoShotEffect& b) { return a.tick <
 
 DemoShotEffects::DemoShotEffects()
     : m_noting(false)
+    , m_onwards(false)
+    , m_notedUntil(0)
     , m_gunsIn(0)
     , m_fullUntil(-1)
     , m_fullSince(-1)
@@ -50,6 +52,8 @@ DemoShotEffects& DemoShotEffects::get()
 void DemoShotEffects::clear()
 {
     stopNoting();
+    m_onwards = false;
+    world::g_demoShotListener = 0;
     m_effects.clear();
     m_longEffect.clear();
     worldReset();
@@ -57,6 +61,13 @@ void DemoShotEffects::clear()
 
 void DemoShotEffects::worldReset()
 {
+    // Rounds in the air at the end of what is noted have shown no effect yet: noted again from their shots.
+    if (m_onwards && m_noting && !m_flights.empty())
+    {
+        m_notedUntil = m_flights.front().shotTick - 1;
+        while (!m_effects.empty() && m_effects.back().tick > m_notedUntil)
+            m_effects.pop_back();
+    }
     m_flights.clear();
     m_guns.clear();
     m_gunsIn = 0;
@@ -81,6 +92,21 @@ void DemoShotEffects::stopNoting()
     std::fprintf(stderr, "[DEMO] %u long effects of shots the demo does not carry\n",
                  static_cast<unsigned int>(m_effects.size()));
     std::fflush(stderr);
+}
+
+void DemoShotEffects::noteOnwards(int tick)
+{
+    m_onwards = true;
+    m_notedUntil = tick;
+    world::g_demoShotListener = this;
+}
+
+void DemoShotEffects::stepping(int tick)
+{
+    if (!m_onwards)
+        return;
+    m_noting = tick >= m_notedUntil;
+    dropFlights(tick);
 }
 
 bool DemoShotEffects::leavesLongEffect(world::IObjectTemplate* projectile)
@@ -135,6 +161,20 @@ void DemoShotEffects::findGuns()
     }
 }
 
+// The rounds that are gone.
+void DemoShotEffects::dropFlights(int tick)
+{
+    for (size_t i = 0; i < m_flights.size();)
+    {
+        world::IObject* const projectile = m_flights[i].projectile.get();
+        if (projectile && static_cast<world::GenericProjectile*>(projectile)->getIsActive()
+            && tick - m_flights[i].shotTick < longestFlight)
+            ++i;
+        else
+            m_flights.erase(m_flights.begin() + i);
+    }
+}
+
 bool DemoShotEffects::needsFullStep(float dt, bool& fired)
 {
     fired = false;
@@ -147,15 +187,7 @@ bool DemoShotEffects::needsFullStep(float dt, bool& fired)
                 return true;
         return false;
     }
-    for (size_t i = 0; i < m_flights.size();)
-    {
-        world::IObject* const projectile = m_flights[i].projectile.get();
-        if (projectile && static_cast<world::GenericProjectile*>(projectile)->getIsActive()
-            && tick - m_flights[i].shotTick < longestFlight)
-            ++i;
-        else
-            m_flights.erase(m_flights.begin() + i);
-    }
+    dropFlights(tick);
     if (--m_gunsIn <= 0)
     {
         m_gunsIn = gunSteps;
@@ -187,6 +219,8 @@ void DemoShotEffects::stepped(int tickBefore, bool fullStep)
         m_fullSince = -1;
     else if (m_fullSince < 0)
         m_fullSince = tickBefore;
+    if (m_onwards && m_noting)
+        m_notedUntil = WorldPref::getTickCount();
     if (m_noting || m_effects.empty())
         return;
     DemoShotEffect before = m_effects.front();
@@ -238,7 +272,7 @@ void DemoShotEffects::projectileEffect(world::IObject* projectile, world::IObjec
                 noted.tick = WorldPref::getTickCount();
                 noted.templateId = effect->getId();
                 noted.transform = transform;
-                m_effects.push_back(noted);
+                m_effects.insert(std::upper_bound(m_effects.begin(), m_effects.end(), noted, earlier), noted);
             }
             m_flights.erase(m_flights.begin() + i);
             return;

@@ -217,6 +217,8 @@ void demoSeekRelative(float seconds)
         return;
     if (client->getDemoSeekTarget(&target))
         elapsed = target;
+    else if (seconds > 0.0f && (client->getDemoLiveState() & DemoLive_Newest))
+        return;                                         // a live view has nowhere to go ahead to
     client->seekDemo(static_cast<float>(elapsed) / 30.0f + seconds);
 }
 #if !DEDICATED
@@ -230,6 +232,22 @@ void demoSetSpeed(int percent)
         setDemoPlaybackSpeed(percent);
     else
         ::dice::hfe::game->setSimulationRate(percent);
+}
+// [CHOSEN, not recovered] OpenBF2 addition: demo.seekDemoLive, the bar's button of a round on the air -
+// its newest moment, playing at the normal speed.
+void demoSeekLive()
+{
+    IGameClient* const client = queryGameClient();
+    const int state = client->getDemoLiveState();
+    int elapsed = 0;
+    int total = 0;
+    if (!(state & DemoLive_OnAir) || !client->getDemoPlaybackPosition(&elapsed, &total))
+        return;
+    if (!(state & DemoLive_Newest))
+        client->seekDemo(static_cast<float>(total) / 30.0f + 3600.0f);      // seekDemo stops at the newest
+    if (client->getPause())
+        client->setPause(false);
+    demoSetSpeed(100);
 }
 // [CHOSEN, not recovered] OpenBF2 addition: demo.seekDemoToPointer, the progress bar's click
 // action - seeks to the bar position under the HUD pointer.
@@ -321,6 +339,7 @@ BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(seekDemoRelative, demoSeekRelative, queryGame
 #if !DEDICATED
 BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(seekDemoToPointer, demoSeekToPointer, queryGameClient() != 0,
                                    kGameConsoleTag)
+BF2_CONSOLE_METHOD_0_STATIC_ACTIVE(seekDemoLive, demoSeekLive, queryGameClient() != 0, kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setDemoSpeed, demoSetSpeed, queryGameClient() != 0, int,
                                    kGameConsoleTag)
 BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(setCameraSmoothing, demoSetCameraSmoothing, queryGameClient() != 0,

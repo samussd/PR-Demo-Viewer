@@ -70,6 +70,7 @@ namespace PRDemoViewer
             Action("back10", 2, () => Texts.KeyBack10, "Key203"),
             Action("forward10", 2, () => Texts.KeyForward10, "Key205"),
             Action("restart", 2, () => Texts.KeyRestart, "Key199"),
+            Action("live", 2, () => Texts.KeyLive, "Key207"),
             Action("faster", 2, () => Texts.KeyFaster, "Key13"),
             Action("slower", 2, () => Texts.KeySlower, "Key12"),
             Action("fovNarrower", 3, () => Texts.KeyFovNarrower, "Key51"),

@@ -102,6 +102,15 @@ public:
     bool rewindPlayback();
     bool isSeeking() const;
 
+    // [CHOSEN, not recovered] OpenBF2 additions for a demo another program is still writing, as PR Demo
+    // Viewer does with a round on the air (OPENBF2_DEMO_LIVE=1). It is live while that program has the file
+    // open and its stream has not ended. readArrived reads on the frames that came since the last call.
+    // Until the demo is over, playback reads only frames that came whole, and running out of them is not its
+    // end: the world waits before a tick it does not have (GameClient::update).
+    bool isLive() const { return playbackGrows; }
+    void readArrived();
+    bool hasTick(int tick) const;
+
     // [CHOSEN, not recovered] OpenBF2 additions for demo checkpoints. The playback position is the
     // count of packet-stream bytes consumed after the header plus the frame-header state;
     // restoreStreamPosition reopens the stream and reads up to that count again (the stream is
@@ -162,6 +171,25 @@ public:
 
 private:
     void scanPlaybackTickRange(const std::string& path);      // [CHOSEN, not recovered]
+    bool scanPlaybackFrames();                                // [CHOSEN, not recovered]
+    void endPlaybackScan();                                   // [CHOSEN, not recovered]
+    bool nextFrameIsMissing() const;                          // [CHOSEN, not recovered]
+
+    // [CHOSEN, not recovered] The pass over the playback file that finds its first and last ticks. A live
+    // demo keeps it open, and it goes on where the file ended.
+    struct PlaybackScan
+    {
+        PlaybackScan() : stream(0), headerBytes(0), payloadLeft(0), frameTick(0), bytes(0), wholeBytes(0) {}
+        io::IStream* stream;
+        unsigned char header[8];
+        unsigned int headerBytes;           // read of the next frame's header
+        unsigned int payloadLeft;           // to read of the frame after its header
+        int frameTick;
+        unsigned long long bytes;           // read after the demo's header, as playbackStreamBytes
+        unsigned long long wholeBytes;      // up to the end of the last frame that came whole
+    };
+    PlaybackScan playbackScan;
+    bool playbackGrows;
 
     DemoRecorder(const DemoRecorder&);                        // not in the binary; not generated
     DemoRecorder& operator=(const DemoRecorder&);

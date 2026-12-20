@@ -54,7 +54,7 @@ const char* const demoKeyIds[demoKeyCount] = {
     "forward", "back", "left", "right", "up", "down",
     "slow", "fast", "closer", "farther",
     "fovNarrower", "fovWider", "fovOriginal", "smoothing", "flight",
-    "pause", "back10", "forward10", "restart", "faster", "slower",
+    "pause", "back10", "forward10", "restart", "live", "faster", "slower",
     "walls", "names", "health", "sightLine", "roll", "cinema",
     "lessFog", "moreFog", "tagsNearer", "tagsFarther",
 };
@@ -98,6 +98,7 @@ void setDefaults(Bind binds[demoKeyCount][bindsPerKey])
     binds[DemoKey_Back10][0]         = keyBind(io::IDKey_ArrowLeft);
     binds[DemoKey_Forward10][0]      = keyBind(io::IDKey_ArrowRight);
     binds[DemoKey_Restart][0]        = keyBind(io::IDKey_Home);
+    binds[DemoKey_Live][0]           = keyBind(io::IDKey_End);
     binds[DemoKey_Faster][0]         = keyBind(io::IDKey_Equals);
     binds[DemoKey_Slower][0]         = keyBind(io::IDKey_Minus);
     binds[DemoKey_Walls][0]          = keyBind(io::IDKey_X);

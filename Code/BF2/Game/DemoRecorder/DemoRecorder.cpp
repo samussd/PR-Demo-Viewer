@@ -22,7 +22,11 @@
 
 #include <cstdio>                             // fprintf / fflush - the [FRONTIER] stops
 #include <cstdlib>                            // abort
-#include <vector>                             // scanPlaybackTickRange's payload buffer
+#include <cstdlib>                            // [CHOSEN] OPENBF2_DEMO_LIVE
+#include <cstring>
+#ifdef _WIN32
+#include <windows.h>                          // [CHOSEN] isBeingWritten
+#endif
 
 namespace dice {
 namespace hfe {
@@ -50,6 +54,38 @@ io::IStream* openCompressedDemoFile(const std::string& path, bool forWrite, bool
                                                           : io::ZStream::ZSTREAMMODE_READ);
     file->release();                                     // the ZStream holds the only ref now
     return z;
+}
+
+// [CHOSEN, not recovered] A live demo's streams ask the file again for what it did not have yet.
+void letGrow(io::IStream* stream)
+{
+    if (io::ZReader* const reader = stream ? static_cast<io::ZStream*>(stream)->getReader() : 0)
+        reader->setSourceGrows();
+}
+
+// [CHOSEN, not recovered] Whether another program has the file open for writing: opening it in a way
+// that lets nobody write fails then.
+bool isBeingWritten(const std::string& path)
+{
+#ifdef _WIN32
+    wchar_t wide[1024];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wide, 1024))
+        return false;
+    const HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, 0, OPEN_EXISTING, 0, 0);
+    if (file == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_SHARING_VIOLATION;
+    CloseHandle(file);
+#endif
+    return false;
+}
+
+// Nothing to deliver at this tick.
+void giveNothing(io::BitStream* stream, unsigned char* buffer)
+{
+    stream->setBuffer(buffer, 0);
+    stream->m_readBitPos      = 0;
+    stream->m_bitPos          = 0;
+    stream->m_readWriteSwitch = 1;
 }
 
 } // namespace
@@ -117,6 +153,7 @@ void DemoRecorder::init(const DemoConfig& config)
     progressLastTick    = -1;
     seekTargetTick      = -1;                            // [CHOSEN, not recovered] demo seeking
     playbackStreamBytes = 0;                             // [CHOSEN, not recovered] checkpoints
+    playbackGrows       = false;                         // [CHOSEN, not recovered] a live demo
 
     if (!demoConfig.sanityCheck())
     {
@@ -294,6 +331,7 @@ void DemoRecorder::close()
     }
     endOfStream        = false;
     playbackTickSynced = false;
+    endPlaybackScan();                                // [CHOSEN, not recovered]
     DemoTimeline::get().end(this);                    // [CHOSEN, not recovered]
 
     // The rig outlives the streams.
@@ -325,6 +363,8 @@ bool DemoRecorder::openPlaybackStream(const std::string& path)
         demoSpectatorCamera->setPlaybackMode(false);
         demoSpectatorCamera->setPlaybackStream(0);
         scanPlaybackTickRange(path);                          // [CHOSEN, not recovered]
+        if (playbackGrows)
+            letGrow(zStreamFile);
         DemoTimeline::get().begin(this);                      // [CHOSEN, not recovered]
         DemoPlayerOrder::get().clear();                       // [CHOSEN, not recovered]
         return true;
@@ -337,41 +377,111 @@ bool DemoRecorder::openPlaybackStream(const std::string& path)
 // nothing like it. The file stores no length, so a second pass over a fresh stream reads only the
 // frame headers and discards the payloads. Initial-state frames (-1) and special packets (-2)
 // carry no time; the zero-length end-of-stream frame supplies the last tick. The pass stops
-// where readNextFrameHeader would: no bytes left, or a frame larger than the playback buffer.
+// where readNextFrameHeader would: no bytes left, or a frame larger than the playback buffer. A live
+// demo's stays open there (readArrived).
 void DemoRecorder::scanPlaybackTickRange(const std::string& path)
 {
     progressFirstTick = -1;
     progressLastTick  = -1;
+    endPlaybackScan();
 
-    io::IStream* const stream = openCompressedDemoFile(path, false, false);
-    if (!stream)
+    playbackScan.stream = openCompressedDemoFile(path, false, false);
+    if (!playbackScan.stream)
         return;
+    const char* const live = std::getenv("OPENBF2_DEMO_LIVE");
+    if (live && live[0] == '1')
+        letGrow(playbackScan.stream);
 
     DemoHeader header;
-    if (header.readFrom(stream))
+    if (header.readFrom(playbackScan.stream))
     {
-        std::vector<unsigned char> payload(bufferCapacity);
-        while (stream->getAvailableBytes())
-        {
-            int tick = 0;
-            int size = 0;
-            if (stream->read(&tick, 4) != 4 || stream->read(&size, 4) != 4)
-                break;
-            if (tick == -2)
-                continue;                                     // the size field is the packet id
-            if (size < 0 || bufferCapacity < static_cast<unsigned int>(size))
-                break;
-            if (size && stream->read(&payload[0], static_cast<unsigned int>(size))
-                            != static_cast<unsigned int>(size))
-                break;
-            if (tick < 0)
-                continue;
-            if (progressFirstTick < 0)
-                progressFirstTick = tick;
-            progressLastTick = tick;
-        }
+        if (live && live[0] == '1')
+            readArrived();
+        else
+            scanPlaybackFrames();
     }
-    stream->release();
+    if (!playbackGrows)
+        endPlaybackScan();
+}
+
+// [CHOSEN, not recovered] Takes the frames from where the pass stopped to where the bytes end, which can
+// be in the middle of one. False when no more can follow: the stream's end, or a frame it cannot read.
+bool DemoRecorder::scanPlaybackFrames()
+{
+    PlaybackScan& scan = playbackScan;
+    unsigned char skipped[4096];
+    for (;;)
+    {
+        if (scan.payloadLeft)
+        {
+            const unsigned int wanted = scan.payloadLeft < sizeof(skipped) ? scan.payloadLeft : sizeof(skipped);
+            const unsigned int got = scan.stream->read(skipped, wanted);
+            scan.bytes += got;
+            scan.payloadLeft -= got;
+            if (got != wanted)
+                return scan.stream->getAvailableBytes() != 0;
+            if (scan.payloadLeft)
+                continue;
+        }
+        else
+        {
+            const unsigned int got = scan.stream->read(scan.header + scan.headerBytes, 8 - scan.headerBytes);
+            scan.bytes += got;
+            scan.headerBytes += got;
+            if (scan.headerBytes != 8)
+                return scan.stream->getAvailableBytes() != 0;
+            scan.headerBytes = 0;
+            int size = 0;
+            std::memcpy(&scan.frameTick, scan.header, 4);
+            std::memcpy(&size, scan.header + 4, 4);
+            if (scan.frameTick == -2)
+                size = 0;                                     // the size field is the packet id
+            if (size < 0 || bufferCapacity < static_cast<unsigned int>(size))
+                return false;
+            scan.payloadLeft = static_cast<unsigned int>(size);
+            if (size)
+                continue;
+        }
+        scan.wholeBytes = scan.bytes;
+        if (scan.frameTick < 0)
+            continue;
+        if (progressFirstTick < 0)
+            progressFirstTick = scan.frameTick;
+        progressLastTick = scan.frameTick;
+    }
+}
+
+void DemoRecorder::endPlaybackScan()
+{
+    if (playbackScan.stream)
+        playbackScan.stream->release();
+    playbackScan = PlaybackScan();
+    playbackGrows = false;
+}
+
+// [CHOSEN, not recovered] See the header. Once the demo is over it stays so, and plays as any other.
+void DemoRecorder::readArrived()
+{
+    if (!playbackScan.stream)
+        return;
+    // Asked before the read, so the last bytes of a writer that is gone are in it.
+    const bool writing = isBeingWritten(demoConfig.demoFile);
+    const bool more = scanPlaybackFrames();
+    playbackGrows = writing && more;
+    if (!playbackGrows)
+        endPlaybackScan();
+}
+
+// False for a tick the demo may still bring something for. The last one that came is such a tick: a tick can
+// have several frames.
+bool DemoRecorder::hasTick(int tick) const
+{
+    return !playbackGrows || !playbackTickSynced || tick < progressLastTick;
+}
+
+bool DemoRecorder::nextFrameIsMissing() const
+{
+    return playbackGrows && playbackStreamBytes >= playbackScan.wholeBytes;
 }
 
 // [CHOSEN, not recovered] OpenBF2 addition for demo seeking. Rewinds the packet stream to its first
@@ -390,6 +500,8 @@ bool DemoRecorder::rewindPlayback()
         close();
         return false;
     }
+    if (playbackGrows)                                   // [CHOSEN, not recovered]
+        letGrow(zStreamFile);
     playbackTickSynced = false;
     frameHeaderPending = false;
     frameTick          = 0;
@@ -474,6 +586,8 @@ bool DemoRecorder::nextFrameIsInitialState()
     {
         for (;;)
         {
+            if (nextFrameIsMissing())
+                return false;
             if (!readNextFrameHeader())
             {
                 endOfStream = true;
@@ -540,6 +654,11 @@ bool DemoRecorder::internalReadData(int tick, io::BitStream* stream)
     {
         for (;;)
         {
+            if (nextFrameIsMissing())                    // [CHOSEN, not recovered] a live demo
+            {
+                giveNothing(stream, bufferData);
+                return true;
+            }
             if (!readNextFrameHeader())
             {
                 endOfStream = true;
@@ -553,6 +672,12 @@ bool DemoRecorder::internalReadData(int tick, io::BitStream* stream)
 
     if (frameTick != -1)
     {
+        // [CHOSEN, not recovered] Nothing of a live demo's last tick until all of it has come (hasTick).
+        if (playbackGrows && frameTick >= progressLastTick)
+        {
+            giveNothing(stream, bufferData);
+            return true;
+        }
         const int ahead = static_cast<int>(static_cast<unsigned int>(frameTick) -
                                            static_cast<unsigned int>(tick));
         if (!playbackTickSynced || 100 < ahead)
@@ -563,10 +688,7 @@ bool DemoRecorder::internalReadData(int tick, io::BitStream* stream)
         }
         if (tick < frameTick)
         {
-            stream->setBuffer(bufferData, 0);
-            stream->m_readBitPos      = 0;
-            stream->m_bitPos          = 0;
-            stream->m_readWriteSwitch = 1;
+            giveNothing(stream, bufferData);
             return true;
         }
     }

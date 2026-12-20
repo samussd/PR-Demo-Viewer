@@ -464,17 +464,17 @@ namespace PRDemoViewer
             if (LiveShown) { WatchLive(); return; }
             var row = List.SelectedItem as Row;
             if (row == null || !WatchButton.IsEnabled) return;
-            if (row.Receiving) OpenReceived();         // a copy of what has arrived
-            else Watch(row.Demo, -1);
+            if (row.Receiving) OpenReceived();
+            else Watch(row.Demo, false);
         }
 
-        // startBeforeEnd: see Game.Open.
-        async void Watch(Demo demo, int startBeforeEnd)
+        // live: see Game.Open.
+        async void Watch(Demo demo, bool live)
         {
             Task messages;
             try
             {
-                game = Game.Open(demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls, startBeforeEnd, reports, out messages);
+                game = Game.Open(demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls, live, reports, out messages);
             }
             catch (GameException error)
             {

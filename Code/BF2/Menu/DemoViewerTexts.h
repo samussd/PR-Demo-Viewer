@@ -31,9 +31,9 @@ extern const DemoText distance, noLimit, team, scoreboardHelp;
 // In a vehicle, then on foot.
 extern const DemoTip lockParts[2][demoBar::lockPartCount];
 extern const DemoTip flights[demoBar::flightCount];
-extern const DemoTip back, pause, play, forward, speed, smoothing, roll, cinema, lock, lockPart, flight, fov, fog,
+extern const DemoTip back, pause, play, forward, live, speed, smoothing, roll, cinema, lock, lockPart, flight, fov, fog,
                      sight, walls, names, health, tagRange;
-extern const DemoText smoothingOff, fogOfMap, fogNone;
+extern const DemoText smoothingOff, fogOfMap, fogNone, liveWaiting;
 // The sentence a description ends with when its control has shortcuts (DemoTipNode.cpp): "Shortcut: P."
 // or "Shortcuts: P or Shift+P.", and the keys' names (Game/DemoRecorder/DemoViewerKeys.cpp).
 extern const DemoText keyWord, keysWord, orWord, andWord;

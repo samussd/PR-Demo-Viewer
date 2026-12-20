@@ -62,7 +62,11 @@ public:
         return r;
     }
     void* queryInterface(unsigned int) const { return 0; }
-    unsigned int read(void* b, unsigned int n) { return (unsigned int)std::fread(b, 1, n, m_file); }
+    unsigned int read(void* b, unsigned int n)
+    {
+        std::clearerr(m_file);                         // the file may have grown since its end was met
+        return (unsigned int)std::fread(b, 1, n, m_file);
+    }
     unsigned int write(const void* b, unsigned int n) { return (unsigned int)std::fwrite(b, 1, n, m_file); }
     int skip(unsigned int n) { return std::fseek(m_file, (long)n, SEEK_CUR) == 0; }
     int getAvailableBytes()
@@ -333,6 +337,103 @@ void checkCutCopies(const std::string& path, const std::vector<Frame>& frames)
     std::remove(cut.c_str());
 }
 
+// [CHOSEN, not recovered] A demo still being received (OPENBF2_DEMO_LIVE): the same file written a few
+// bytes at a time while it plays. Playback never ends and never delivers part of a packet before the
+// writer is done, the world is held back before the ticks that have not come, and the packets and their
+// ticks are in the end those of the whole file. closeEarly: the writer goes away before the last bytes,
+// and the demo ends as a cut one does.
+void checkGrowingDemo(const std::string& path, const std::vector<Frame>& frames, unsigned int step,
+                      bool closeEarly)
+{
+    std::vector<unsigned char> whole;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb"))
+    {
+        unsigned char b[4096];
+        for (size_t n; (n = std::fread(b, 1, sizeof(b), f)) > 0;)
+            whole.insert(whole.end(), b, b + n);
+        std::fclose(f);
+    }
+    const std::string growing = path + ".live";
+    const std::string con = writeConfig(growing);
+    const size_t stop = closeEarly ? whole.size() - 12 : whole.size();
+    // Enough for the demo's header: the program that receives it opens the viewer later than that.
+    size_t written = whole.size() / 2;
+    std::FILE* writer = std::fopen(growing.c_str(), "wb");
+    std::fwrite(&whole[0], 1, written, writer);
+    std::fflush(writer);
+
+    _putenv("OPENBF2_DEMO_LIVE=1");
+    WorldPref::resetTickCount(7);
+    DemoRecorder rec(con);
+    check(rec.renderMode && rec.isLive(), "a demo being written opens as a live one");
+
+    std::vector<Delivery> got;
+    unsigned char scratch[1];
+    io::BitStream bs(scratch, 1);
+    unsigned int held = 0;
+    bool early = false;
+    bool beyond = false;
+    for (int turn = 0; turn < 10000 && !rec.endOfStream; ++turn)
+    {
+        if (writer && written == stop)
+        {
+            std::fclose(writer);
+            writer = 0;
+        }
+        else if (writer)
+        {
+            const size_t more = stop - written < step ? stop - written : step;
+            std::fwrite(&whole[written], 1, more, writer);
+            std::fflush(writer);
+            written += more;
+        }
+        rec.readArrived();
+        // As GameClient::update: no step at a tick that has not come; a step delivers all its packets.
+        const int tick = WorldPref::getTickCount();
+        if (!rec.hasTick(tick))
+        {
+            ++held;
+            continue;
+        }
+        for (;;)
+        {
+            const bool live = rec.isLive();
+            if (!rec.readData(WorldPref::getTickCount(), &bs))
+            {
+                early = early || live;
+                break;
+            }
+            const unsigned int bytes = bs.m_highWaterBits / 8;
+            if (bytes == 0)
+                break;
+            Delivery d;
+            d.worldTick = WorldPref::getTickCount();
+            d.data.assign(rec.bufferData, rec.bufferData + bytes);
+            beyond = beyond || (live && rec.playbackTickSynced && d.worldTick > rec.progressLastTick);
+            got.push_back(d);
+        }
+        if (rec.playbackTickSynced)
+            WorldPref::advanceTickCount(1);
+    }
+    if (writer)
+        std::fclose(writer);
+    _putenv("OPENBF2_DEMO_LIVE=");
+    std::fprintf(stderr, "[check] live, %u bytes at a time%s: %u packets, the world held %u times\n", step,
+                 closeEarly ? ", closed early" : "", (unsigned)got.size(), held);
+    check(rec.endOfStream && !rec.isLive(), "a live demo ends once its writer is done");
+    check(!early, "a live demo does not end before its writer is done");
+    check(!beyond, "a live demo does not run past what has come");
+    check(closeEarly ? got.size() <= frames.size() : got.size() == frames.size(), "a live demo delivers every packet");
+    for (size_t i = 0; i < got.size() && i < frames.size(); ++i)
+    {
+        check(got[i].data == frames[i].data, "a live demo's packets come unchanged");
+        if (frames[i].tick >= 0)
+            check(got[i].worldTick == frames[i].tick, "a live demo's packets come on their ticks");
+    }
+    std::remove(con.c_str());
+    std::remove(growing.c_str());
+}
+
 int syntheticCheck()
 {
     char tmp[512];
@@ -422,6 +523,11 @@ int syntheticCheck()
     check(emptyAgain == empty, "the restarted stream waits on the same ticks");
 
     checkCutCopies(path, frames);
+    for (unsigned int step = 1; step <= 7; step += 3)
+    {
+        checkGrowingDemo(path, frames, step, false);
+        checkGrowingDemo(path, frames, step, true);
+    }
 
     std::remove(con.c_str());
     std::remove(path.c_str());

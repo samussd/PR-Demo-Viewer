@@ -290,6 +290,7 @@ namespace PRDemoViewer
         public static string KeyBack10 => T("Back 10 seconds", "Voltar 10 segundos", "Retroceder 10 segundos", "Назад на 10 секунд");
         public static string KeyForward10 => T("Forward 10 seconds", "Avançar 10 segundos", "Avanzar 10 segundos", "Вперёд на 10 секунд");
         public static string KeyRestart => T("Back to the start", "Voltar ao início", "Volver al inicio", "В начало");
+        public static string KeyLive => T("Live: the newest moment", "Ao vivo: o momento mais novo", "En vivo: el momento más nuevo", "Эфир: самый новый момент");
         public static string KeyFaster => T("Faster", "Aumentar velocidade", "Más rápido", "Быстрее");
         public static string KeySlower => T("Slower", "Reduzir velocidade", "Más lento", "Медленнее");
         public static string KeyFovNarrower => T("Narrower field of view", "Diminuir campo de visão", "Reducir campo de visión", "Сузить поле зрения");
@@ -408,10 +409,6 @@ namespace PRDemoViewer
         public static string LiveGone => T(
             "The relay no longer has this round.", "O relay não tem mais esta rodada.",
             "El relay ya no tiene esta ronda.", "У ретранслятора больше нет этого раунда.");
-        public static string LiveOpenAgain => T("Open again", "Abrir de novo", "Abrir de nuevo", "Открыть заново");
-        public static string LiveOpenAgainTip => T(
-            "Reopens the viewer with everything received so far", "Reabre o visualizador com tudo o que chegou até agora",
-            "Vuelve a abrir el visor con todo lo recibido hasta ahora", "Заново открывает просмотр со всем, что уже получено");
         public static string LiveStop => T("Stop receiving", "Parar de receber", "Dejar de recibir", "Остановить приём");
         public static string LiveFollow => T("Follow the next round", "Seguir a próxima rodada", "Seguir la siguiente ronda", "Следить за следующим раундом");
         public static string LiveFollowTip => T(

@@ -444,6 +444,26 @@ bool s_demoSeekRewindWaits = false;
 int* const g_demoTimelinePrepass = Vars::getInt("demo-timeline-prepass", 1);
 // The pass stops this far before the end, so the stream does not run out.
 const int demoTimelinePrepassEndMargin = 30;
+// [CHOSEN, not recovered] A round still on the air (DemoRecorder::isLive). The server writes it and the
+// network brings it in lumps, so its newest moment to play is this long before the last tick that came; a
+// world that ran out of it all the same stands still until that much is there again.
+const int demoLiveCushionTicks = 300;
+const double demoLiveReadSeconds = 1.0;
+double s_demoLiveReadAt = 0.0;
+bool s_demoLiveWaits = false;
+// The round's end as the bar shows it: while the view is live, the time it plays, so the cushion does not
+// read as a delay; else it goes on from there by the clock, never past the newest moment to play. -1 = none.
+// A view this close behind it counts as live.
+const int demoLiveCatchTicks = 90;
+double s_demoLiveEnd = -1.0;
+double s_demoLiveFrameAt = 0.0;
+bool s_demoLiveNewest = false;
+
+int demoLiveNewestTick(const DemoRecorder* recorder)
+{
+    const int newest = recorder->progressLastTick - demoLiveCushionTicks;
+    return newest < recorder->progressFirstTick ? recorder->progressFirstTick : newest;
+}
 
 // [CHOSEN, not recovered] A destroyed effect lets go of its particle systems that still have live
 // particles: they stop emitting and play on alone, with no owner or effect controller, until their
@@ -1226,6 +1246,20 @@ bool GameClient::update(int steps, float dt)
             return true;
         for (int i = 0; i < steps; ++i)
         {
+            // [CHOSEN, not recovered] A round on the air has nothing for this tick yet: the world waits,
+            // and a seek, which cannot wait, ends here (updateDemoLive).
+            if (demoPlaying && !m_demoRecorder->hasTick(WorldPref::getTickCount()))
+            {
+                if (seeking)
+                    m_demoRecorder->seekTargetTick = WorldPref::getTickCount();
+                else
+                {
+                    s_demoLiveWaits = true;
+                    setSimulationRate(0);
+                }
+                steps = i;
+                break;
+            }
             // Count each simulated frame through the shared engine field.
             ++bf2Engine->dword54;
             // [CHOSEN, not recovered] the effects a seek's light steps carry along, from before the
@@ -1239,6 +1273,8 @@ bool GameClient::update(int steps, float dt)
             // ticks before a demo checkpoint is due, which take the full step so the objects the
             // checkpoint reads (vehicles, destroyables, cameras) are current.
             const int tickBefore = WorldPref::getTickCount();
+            if (demoPlaying && m_demoRecorder->playbackTickSynced)
+                DemoShotEffects::get().stepping(tickBefore);                    // [CHOSEN]
             bool lightStep = seeking && m_demoRecorder->playbackTickSynced
                 && m_demoRecorder->seekTargetTick - tickBefore > demoSeekSettleTicks
                 && !demoCheckpointDueSoon() && s_demoRestoreFullSteps <= 0;
@@ -3091,7 +3127,16 @@ bool GameClient::isDemoAtEnd()
 // [CHOSEN, not recovered] OpenBF2 addition for the demo progress bar (IGameClient +0x80).
 bool GameClient::getDemoPlaybackPosition(int* elapsedTicks, int* totalTicks)
 {
-    return m_demoRecorder && m_demoRecorder->getPlaybackPosition(elapsedTicks, totalTicks);
+    if (!m_demoRecorder || !m_demoRecorder->getPlaybackPosition(elapsedTicks, totalTicks))
+        return false;
+    if (m_demoRecorder->isLive())
+    {
+        const int end = s_demoLiveEnd >= 0.0 ? static_cast<int>(s_demoLiveEnd) : demoLiveNewestTick(m_demoRecorder);
+        *totalTicks = end - m_demoRecorder->progressFirstTick;
+        if (*totalTicks < *elapsedTicks)
+            *totalTicks = *elapsedTicks;
+    }
+    return true;
 }
 // [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x90), for the demo first-person view.
 int GameClient::getDemoFirstPersonPlayerId()
@@ -3132,13 +3177,35 @@ void GameClient::seekDemo(float seconds)
     if (!recorder || !recorder->isOpenForPlayback() || recorder->progressFirstTick < 0)
         return;
 
-    if (recorder->demoSpectatorCamera)
-        recorder->demoSpectatorCamera->holdViewForSeek();
     int target = recorder->progressFirstTick + static_cast<int>(seconds * 30.0f + 0.5f);
     if (target < recorder->progressFirstTick)
         target = recorder->progressFirstTick;
     if (target > recorder->progressLastTick)
         target = recorder->progressLastTick;
+    // [CHOSEN, not recovered] A round on the air goes no farther than its newest moment, and one past it
+    // already has nowhere to go ahead to.
+    if (recorder->isLive())
+    {
+        const int newest = demoLiveNewestTick(recorder);
+        if (target > newest)
+        {
+            if (recorder->playbackTickSynced && WorldPref::getTickCount() >= newest
+                && target >= WorldPref::getTickCount())
+                return;
+            target = newest;
+        }
+        s_demoLiveNewest = target >= s_demoLiveEnd - demoLiveCatchTicks;
+        if (s_demoLiveNewest && s_demoLiveEnd < target)
+            s_demoLiveEnd = target;
+    }
+    if (recorder->demoSpectatorCamera)
+        recorder->demoSpectatorCamera->holdViewForSeek();
+    if (s_demoLiveWaits)                                 // [CHOSEN] a world that waits is not a paused one
+    {
+        s_demoLiveWaits = false;
+        if (!m_paused)
+            setSimulationRate(demoPlaybackSpeed());
+    }
 
     // [CHOSEN, not recovered] A forward seek also restarts from a checkpoint when the one it would
     // restore (demoSeekStartCheckpoint) lies far enough ahead of the world tick to save more light
@@ -3168,6 +3235,88 @@ void GameClient::seekDemo(float seconds)
         s_demoSeekRepause = true;
         g_system->setSimulationRate(100);       // not the viewer's chosen speed (setSimulationRate)
     }
+}
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x98), for a round still on the air.
+void GameClient::updateDemoLive()
+{
+    DemoRecorder* const recorder = m_demoRecorder;
+    if (!recorder || !recorder->isOpenForPlayback() || !recorder->isLive())
+    {
+        s_demoLiveEnd = -1.0;
+        s_demoLiveNewest = false;
+    }
+    if (!recorder || !recorder->isOpenForPlayback())
+        return;
+    const double now = g_system->getWallClockTime();
+    if (recorder->isLive() && (now - s_demoLiveReadAt >= demoLiveReadSeconds || now < s_demoLiveReadAt))
+    {
+        s_demoLiveReadAt = now;
+        recorder->readArrived();
+        if (!recorder->isLive())
+        {
+            std::fprintf(stderr, "[DEMO] live: the round is over, %d ticks\n",
+                         recorder->progressLastTick - recorder->progressFirstTick);
+            std::fflush(stderr);
+        }
+    }
+    const int ahead = recorder->progressLastTick - WorldPref::getTickCount();
+    const bool enough = !recorder->isLive() || ahead >= demoLiveCushionTicks;
+    if (s_demoLiveWaits)
+    {
+        // Someone set the world going (a pause lifted, a speed): it stops again if it still has nothing.
+        if (g_system->getSimulationRate() != 0)
+            s_demoLiveWaits = false;
+        else if (enough)
+        {
+            s_demoLiveWaits = false;
+            if (!m_paused)
+                setSimulationRate(demoPlaybackSpeed());
+        }
+    }
+    // Faster than it happens, the demo reaches the newest moment and goes on at the normal speed.
+    else if (!enough && recorder->playbackTickSynced && !recorder->isSeeking()
+             && g_system->getSimulationRate() > 100)
+        setSimulationRate(100);
+
+    // The end the bar shows, and whether the view is live (see s_demoLiveEnd).
+    const double passed = now > s_demoLiveFrameAt ? now - s_demoLiveFrameAt : 0.0;
+    s_demoLiveFrameAt = now;
+    if (!recorder->isLive())
+        return;
+    const int newest = demoLiveNewestTick(recorder);
+    if (s_demoLiveEnd >= 0.0)
+        s_demoLiveEnd += passed * 30.0;
+    if (s_demoLiveEnd > newest || s_demoLiveEnd < newest - demoLiveCushionTicks)
+        s_demoLiveEnd = newest;
+    if (!recorder->playbackTickSynced || recorder->isSeeking() || s_demoSeekRewindPending)
+    {
+        if (s_demoLiveNewest && s_demoLiveEnd < recorder->seekTargetTick)
+            s_demoLiveEnd = recorder->seekTargetTick;
+        return;
+    }
+    const int tick = WorldPref::getTickCount();
+    const int rate = g_system->getSimulationRate();
+    if (m_paused || (rate > 0 && rate < 100))
+        s_demoLiveNewest = false;
+    else if (s_demoLiveNewest)
+        s_demoLiveNewest = newest - tick <= demoLiveCushionTicks;
+    else
+        s_demoLiveNewest = tick >= s_demoLiveEnd - demoLiveCatchTicks;
+    if (s_demoLiveNewest || s_demoLiveEnd < tick)
+        s_demoLiveEnd = tick;
+}
+// [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x9C), for the progress bar.
+int GameClient::getDemoLiveState()
+{
+    const DemoRecorder* const recorder = m_demoRecorder;
+    if (!recorder || !recorder->isOpenForPlayback() || !recorder->isLive())
+        return 0;
+    int state = DemoLive_OnAir;
+    if (s_demoLiveNewest)
+        state |= DemoLive_Newest;
+    if (s_demoLiveWaits && !m_paused)
+        state |= DemoLive_Waiting;
+    return state;
 }
 // [CHOSEN, not recovered] The rewind half of seekDemo: resets the world the way restartDemo does
 // and rewinds the stream, keeping the spectator rig, whose view the reset would otherwise lose.
@@ -3389,6 +3538,8 @@ void GameClient::updateDemoTimelinePrepass()
         DemoShotEffects::get().clear();
         if (!*g_demoTimelinePrepass || total <= 2 * demoTimelinePrepassEndMargin)
         {
+            if (recorder->isLive())
+                DemoShotEffects::get().noteOnwards(WorldPref::getTickCount());
             timeline.setPrepass(DemoTimeline::Prepass_Done);
             return;
         }
@@ -3403,20 +3554,14 @@ void GameClient::updateDemoTimelinePrepass()
         timeline.setPrepass(DemoTimeline::Prepass_ToStart);
         DemoShotEffects::get().stopNoting();
         s_demoEffectNotes.clear();
-        // [CHOSEN, not recovered] OPENBF2_DEMO_START_BEFORE_END=<seconds>: play starts that long
-        // before the end instead of at the start, as for a round still being played (PR Demo
-        // Viewer's live rounds).
-        float start = 0.0f;
-        int elapsed = 0;
-        int total = 0;
-        if (const char* const before = std::getenv("OPENBF2_DEMO_START_BEFORE_END"))
-            if (getDemoPlaybackPosition(&elapsed, &total))
-            {
-                start = static_cast<float>(total) / 30.0f - static_cast<float>(std::atof(before));
-                if (start < 0.0f)
-                    start = 0.0f;
-            }
-        seekDemo(start);
+        // A round on the air plays from its newest moment, which went on during the pass.
+        if (recorder->isLive())
+        {
+            DemoShotEffects::get().noteOnwards(WorldPref::getTickCount());
+            seekDemo(static_cast<float>(recorder->progressLastTick - recorder->progressFirstTick) / 30.0f);
+        }
+        else
+            seekDemo(0.0f);
         return;
     }
     default:

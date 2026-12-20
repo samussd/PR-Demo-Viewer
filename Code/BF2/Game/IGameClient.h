@@ -23,6 +23,14 @@ namespace io {
     struct ConnectionStatus;                       // IO/Network/ProtocolLayer/NetServer.h
 }
 
+// [CHOSEN, not recovered] getDemoLiveState's bits.
+enum DemoLiveState
+{
+    DemoLive_OnAir   = 1,                          // the demo is a round still being received
+    DemoLive_Newest  = 2,                          // and plays at its newest moment
+    DemoLive_Waiting = 4                           // the world stands still until more of it comes
+};
+
 class IGameClient : public IBase
 {
 public:
@@ -94,7 +102,8 @@ public:
     virtual void sendUDPPacket(const char* address, unsigned short port, void* data, int size) = 0;
     // +0x80  [CHOSEN, not recovered] OpenBF2 addition after the shipped slots, for the demo
     //        progress bar: elapsed and total ticks of the playing demo (DemoRecorder::
-    //        getPlaybackPosition), false without one or before its length is known.
+    //        getPlaybackPosition), false without one or before its length is known. A round still being
+    //        received ends where its view is live (DemoLive_Newest): both are the same then.
     virtual bool getDemoPlaybackPosition(int* elapsedTicks, int* totalTicks) = 0;
     // +0x84  [CHOSEN, not recovered] OpenBF2 addition: jump the playing demo to a time in seconds
     //        from its start (forward by fast-forwarding, backward by rewinding first).
@@ -111,6 +120,11 @@ public:
     // +0x94  [CHOSEN, not recovered] OpenBF2 addition: the demo camera follows this player, for the
     //        scoreboard's click; false without a playing demo or such a player.
     virtual bool followDemoPlayer(int playerId) = 0;
+    // +0x98  [CHOSEN, not recovered] OpenBF2 addition: once a frame, paused or not, for a demo still being
+    //        received: reads what came, and lets a world that waited for it go on.
+    virtual void updateDemoLive() = 0;
+    // +0x9C  [CHOSEN, not recovered] OpenBF2 addition: DemoLiveState's bits, 0 for any other demo.
+    virtual int getDemoLiveState() = 0;
 };
 
 } // namespace hfe

@@ -15,7 +15,7 @@ namespace dice { namespace hfe { namespace io {
 // zeroes it), no source, a 4 KB staging buffer.
 ZReader::ZReader()
     : m_eof(false), m_byte1(false), m_inputExhausted(false), m_zstream(0), m_stream(0),
-      m_bufferSize(4096), m_buffer(0)
+      m_bufferSize(4096), m_buffer(0), m_sourceGrows(false)
 {
     m_zstream = static_cast<z_stream_s*>(::operator new(sizeof(z_stream)));
     m_buffer = new unsigned char[4096];
@@ -78,6 +78,8 @@ unsigned int ZReader::read(void* buffer, unsigned int size)
 {
     if (m_eof)
         return 0;
+    if (m_sourceGrows)                           // [CHOSEN, not recovered]
+        m_inputExhausted = false;
     m_zstream->next_out = static_cast<Bytef*>(buffer);
     m_zstream->avail_out = size;
     if (m_zstream->avail_out) {

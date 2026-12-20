@@ -88,6 +88,7 @@ mouse sensitivity, or takes these from the selected PR profile.
 | Left and right arrow keys | 10 seconds back and forward |
 | - and = | Slower and faster, 0.25x a press |
 | Home | Back to the start |
+| End | Live rounds: the newest moment |
 | Mouse, W/A/S/D, Left Ctrl/Z | Free camera: turn, fly, down and up (Shift is slow, W twice is fast) |
 | Mouse, mouse wheel | Third person: angle and distance |
 | W/S, A/D | Third person: move the camera up and down, and sideways |

@@ -58,12 +58,9 @@ namespace PRDemoViewer
     }
 
     // The tab Live: rounds that a relay is carrying while they are played. A round is received into a
-    // file of its own and opened in the viewer as any demo: a copy of what has arrived, played from a
-    // minute before its end. The file goes on growing, and "Open again" opens what arrived since.
+    // file of its own, which the viewer plays from its newest moment while it grows.
     public partial class MainWindow
     {
-        const int StartBeforeEnd = 60;      // seconds: the viewer opens this long before the newest moment arrived
-
         readonly ObservableCollection<LiveRow> liveRows = new ObservableCollection<LiveRow>();
         readonly DispatcherTimer liveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         int liveTicks;
@@ -275,7 +272,6 @@ namespace PRDemoViewer
             var row = LiveList.SelectedItem as LiveRow;
             Details.Visibility = LiveActions.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
             WarningLabel.Text = "";
-            WatchButton.ToolTip = null;
             if (row == null)
             {
                 Picture.Source = null;
@@ -303,12 +299,6 @@ namespace PRDemoViewer
                 long first = Math.Max(1, download.FirstSize);
                 WatchButton.Content = Texts.LiveWaiting((int)Math.Min(99, 100 * download.Received / first));
                 WatchButton.IsEnabled = false;
-            }
-            else if ((receiving || complete) && game != null)
-            {
-                WatchButton.Content = Texts.LiveOpenAgain;
-                WatchButton.ToolTip = Texts.LiveOpenAgainTip;
-                WatchButton.IsEnabled = true;
             }
             else
             {
@@ -417,27 +407,16 @@ namespace PRDemoViewer
             return Directory.Exists(folder) ? Directory.GetDirectories(folder) : new string[0];
         }
 
-        // Opens what has arrived of the round being received; a viewer already open closes first.
+        // Opens the round being received, or received; a viewer still open on the round before it closes first.
         async void OpenReceived()
         {
             if (download == null || pr == null) return;
             LiveDownload opening = download;
-            bool following = game != null;      // someone watching goes on near the newest moment, even once it is over
-            if (following) await CloseGame();
+            if (game != null) await CloseGame();
             if (opening != download) return;
-            string path;
-            try
-            {
-                path = opening.Snapshot(data);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                MessageBox.Show(this, e.Message, Title);
-                return;
-            }
-            Demo demo = Demo.Read(path);
+            Demo demo = Demo.Read(opening.Path);
             if (demo == null) { MessageBox.Show(this, Texts.BadDemo(Path.GetFileName(opening.Path)), Title); return; }
-            Watch(demo, opening.Complete && !following ? -1 : StartBeforeEnd);
+            Watch(demo, !opening.Complete);
         }
 
         // Closes the viewer this program opened, and waits until it is gone.

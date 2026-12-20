@@ -340,6 +340,16 @@ private:
     bool m_demoPausedShow;
     bool m_demoPlayingShow;
     bool m_demoSpeedSel[demoBar::speedCount];
+    // [CHOSEN, not recovered] A round still on the air: DemoLiveShow, its button (with the demo controls);
+    // DemoLiveNewest / DemoLiveBehind, the view is at the round's newest moment or behind it;
+    // DemoLiveWaitShow, the world waits for more of the round. Their texts: DemoLiveString and
+    // DemoLiveWaitString.
+    bool m_demoLiveShow;
+    bool m_demoLiveNewest;
+    bool m_demoLiveBehind;
+    bool m_demoLiveWaitShow;
+    const wchar_t* m_demoLiveString;                     // DemoViewerTexts' own
+    const wchar_t* m_demoLiveWaitString;
     // [CHOSEN, not recovered] Each team's tickets on the controls'
     // row, DemoTeam1TicketsString / DemoTeam2TicketsString, shown by DemoTicketsShow (hidden while
     // a seek runs: its "Loading..." takes their place). Beside each count its team's flag:
@@ -453,6 +463,7 @@ public:
     bool demoLockPartMenuOpen() const { return m_demoLockPartMenuShow; }
     bool demoFlightMenuOpen() const { return m_demoFlightMenuShow; }
     bool demoTagRangeOpen() const { return m_demoTagRangeShow; }
+    bool demoLiveOpen() const { return m_demoLiveShow; }
 
 private:
     bool  m_demoFlagShow[demoFlagSlots];

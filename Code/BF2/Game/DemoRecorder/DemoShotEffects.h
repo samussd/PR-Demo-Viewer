@@ -7,7 +7,8 @@
 // (g_demoSeekSettleSeconds), which fire them again; the smoke round of a tank's gun leaves smoke for
 // almost two minutes. The timeline pass, which reads the whole demo when it opens, notes where and when
 // each of these effects began, running full steps while such a round is in the air; a seek starts the
-// noted ones as its light steps go by.
+// noted ones as its light steps go by. What a round still on the air brings after that pass is noted the
+// same way the first time it is played or sought through (noteOnwards).
 
 #ifndef GAME_DEMORECORDER_DEMOSHOTEFFECTS_H
 #define GAME_DEMORECORDER_DEMOSHOTEFFECTS_H
@@ -43,7 +44,11 @@ public:
     // The timeline pass notes the shots between these two.
     void startNoting();
     void stopNoting();
-    bool noting() const { return m_noting; }
+    bool noting() const { return m_noting && !m_onwards; }
+    // After the pass, for a demo that still grows: every step of it from this tick on, the first time it runs.
+    void noteOnwards(int tick);
+    // Before each step of the demo.
+    void stepping(int tick);
 
     // Before a step of the demo that could be a light one; true when it must be a full one: in the
     // timeline pass while such a round is fired or flies, in a seek while one fired in full steps does.
@@ -74,6 +79,7 @@ private:
 
     bool leavesLongEffect(world::IObjectTemplate* projectile);
     void findGuns();
+    void dropFlights(int tick);
     void start(const DemoShotEffect& effect);
 
     std::vector<DemoShotEffect> m_effects;                          // in tick order
@@ -81,6 +87,8 @@ private:
     std::vector<Flight> m_flights;                                  // noting: rounds in the air
     std::vector<Gun> m_guns;                                        // noting: guns with such a round in
     bool m_noting;
+    bool m_onwards;                                                 // m_noting goes by m_notedUntil
+    int m_notedUntil;
     int m_gunsIn;                                                   // steps until m_guns is read again
     int m_fullUntil;                                                // noting: the last full step owed
     int m_fullSince;                                                // the tick the full steps run from, or -1

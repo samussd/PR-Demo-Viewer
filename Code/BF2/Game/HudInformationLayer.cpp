@@ -1130,6 +1130,13 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     m_demoPlayerNames = client && demoPlayerNames();
     m_demoHealthBars = client && demoHealthBars();
 
+    const int live = client ? client->getDemoLiveState() : 0;
+    const bool waiting = (live & DemoLive_Waiting) != 0;
+    m_demoLiveShow     = (live & DemoLive_OnAir) && m_state.DemoRecInterfaceShow;
+    m_demoLiveNewest   = (live & DemoLive_Newest) != 0;
+    m_demoLiveBehind   = !m_demoLiveNewest;
+    m_demoLiveWaitShow = waiting;
+
     int elapsed = 0;
     int total = 0;
     int seekTarget = 0;
@@ -1233,10 +1240,10 @@ void HudInformationLayer::updateDemoProgress(IGameClient* client)
     updateString(&m_demoTimeString, both);
 
     // The play state picks the pause or the play icon; the speed buttons mark the chosen speed,
-    // which a pause keeps.
+    // which a pause keeps. A world that waits for more of a round on the air still plays.
     const int rate = game ? game->getSimulationRate() : 100;
-    m_demoPausedShow = rate == 0;
-    m_demoPlayingShow = rate != 0;
+    m_demoPausedShow = rate == 0 && !waiting;
+    m_demoPlayingShow = !m_demoPausedShow;
     const int speed = rate > 0 ? rate : demoPlaybackSpeed();
     for (int i = 0; i < demoSpeedCount; ++i)
         m_demoSpeedSel[i] = speed == demoBar::speedRates[i];
@@ -1463,6 +1470,9 @@ void HudInformationLayer::updateDemoKeys(IGameClient* client)
                                      io::Console::ignoredString_, false, false, false, false, false);
     if (demoKeyPressed(DemoKey_Restart))
         io::mainConsole->executeLine(std::string("demo.seekDemo 0\n"), io::Console::ignoredString_,
+                                     false, false, false, false, false);
+    if (demoKeyPressed(DemoKey_Live))
+        io::mainConsole->executeLine(std::string("demo.seekDemoLive\n"), io::Console::ignoredString_,
                                      false, false, false, false, false);
     // The next multiple of the step up or down, from one step to ten times the normal speed; a pause
     // keeps the speed for the play after it (demo.setDemoSpeed).
@@ -1782,6 +1792,9 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     m_demoHoverTick = 0;
     m_demoPausedShow = false;
     m_demoPlayingShow = false;
+    m_demoLiveShow = m_demoLiveNewest = m_demoLiveBehind = m_demoLiveWaitShow = false;
+    m_demoLiveString = hud::demoTexts::live.name.get();
+    m_demoLiveWaitString = hud::demoTexts::liveWaiting.get();
     for (int i = 0; i < demoSpeedCount; ++i)
         m_demoSpeedSel[i] = false;
     for (int i = 0; i < demoFlagSlots; ++i) {
@@ -2058,6 +2071,12 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerInt("DemoHoverLineX", &m_demoHoverLineX);
     registerBool("DemoPausedShow", &m_demoPausedShow);
     registerBool("DemoPlayingShow", &m_demoPlayingShow);
+    registerBool("DemoLiveShow", &m_demoLiveShow);
+    registerBool("DemoLiveNewest", &m_demoLiveNewest);
+    registerBool("DemoLiveBehind", &m_demoLiveBehind);
+    registerBool("DemoLiveWaitShow", &m_demoLiveWaitShow);
+    registerWideString("DemoLiveString", &m_demoLiveString);
+    registerWideString("DemoLiveWaitString", &m_demoLiveWaitString);
     for (int i = 0; i < demoSpeedCount; ++i)
         registerBool(formatString("DemoSpeed%iSel", i), &m_demoSpeedSel[i]);
     // [CHOSEN, not recovered] the bar's markers

@@ -102,6 +102,8 @@ void tipKeys(const DemoTip& tip, hfe::DemoKey keys[3])
         keys[0] = hfe::DemoKey_Back10;
     else if (&tip == &texts::forward)
         keys[0] = hfe::DemoKey_Forward10;
+    else if (&tip == &texts::live)
+        keys[0] = hfe::DemoKey_Live;
     else if (&tip == &texts::lock)
         keys[0] = hfe::DemoKey_CameraLock;
     else if (&tip == &texts::fov)
@@ -223,6 +225,8 @@ DemoTipNode::Control controlAt(float x, float y, const hfe::HudInformationLayer&
     button(backButton, texts::back);
     button(pauseButton, bar.demoPlaying() ? texts::pause : texts::play);
     button(forwardButton, texts::forward);
+    if (bar.demoLiveOpen())
+        button(liveButton, texts::live);
     for (int i = 0; i < speedCount; ++i) {
         const Place place = { places.speedX0 + i * (speedW + speedGap), rowY, speedW, buttonH };
         control(place, texts::speed.name.get() + (L" " + hfe::toWideString(std::string(speedLabels[i]))), texts::speed,

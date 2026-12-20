@@ -27,7 +27,7 @@ enum DemoKey
     DemoKey_Slow, DemoKey_Fast, DemoKey_Closer, DemoKey_Farther,
     DemoKey_FovNarrower, DemoKey_FovWider, DemoKey_FovOriginal, DemoKey_Smoothing, DemoKey_Flight,
     // the playback
-    DemoKey_Pause, DemoKey_Back10, DemoKey_Forward10, DemoKey_Restart, DemoKey_Faster, DemoKey_Slower,
+    DemoKey_Pause, DemoKey_Back10, DemoKey_Forward10, DemoKey_Restart, DemoKey_Live, DemoKey_Faster, DemoKey_Slower,
     // the view
     DemoKey_Walls, DemoKey_Names, DemoKey_Health, DemoKey_SightLine, DemoKey_Roll, DemoKey_Cinema,
     DemoKey_LessFog, DemoKey_MoreFog, DemoKey_TagsNearer, DemoKey_TagsFarther,

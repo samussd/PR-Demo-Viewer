@@ -48,6 +48,9 @@ public:
     // the reader unusable (the caller reopens the stream).
     std::shared_ptr<ZReaderSnapshot> snapshot() const;
     bool restore(const ZReaderSnapshot& snapshot);
+    // [CHOSEN, not recovered] The source may grow, as a demo still being received: a read asks it again
+    // after one that found it dry.
+    void setSourceGrows() { m_sourceGrows = true; }
 
 private:
     bool m_eof;                                  // +00  Z_STREAM_END reached
@@ -57,6 +60,7 @@ private:
     IStream* m_stream;                           // +08  retained while open
     unsigned int m_bufferSize;                   // +0C  4096
     unsigned char* m_buffer;                     // +10  new[](0x1000)
+    bool m_sourceGrows;                          // [CHOSEN, not recovered] after the shipped fields
 };
 
 // : the z_stream, the sink stream, the staging buffer's size and pointer.

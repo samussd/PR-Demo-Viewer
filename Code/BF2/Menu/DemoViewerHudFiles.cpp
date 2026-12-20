@@ -275,6 +275,16 @@ const char* const playRows[] = {
     "..###.....",
     "..#.......",
     ".........." };
+// A round on the air: a dot, 8 x 8, white for the node colour.
+const char* const liveRows[] = {
+    "..####..",
+    ".######.",
+    "########",
+    "########",
+    "########",
+    "########",
+    ".######.",
+    "..####.." };
 // The cinematic view: a clapperboard, 14 x 10.
 const char* const cinemaRows[] = {
     "##..##..##..##",
@@ -730,6 +740,14 @@ std::string demoProgressScript()
     s.picture("DemoProgressControls", "DemoBarPauseIcon", pauseIconRect, "bar_pause.dds", none, "DemoPlayingShow");
     s.picture("DemoProgressControls", "DemoBarPlayIcon", pauseIconRect, "bar_play.dds", none, "DemoPausedShow");
     s.text("DemoProgressControls", "DemoBarForwardLabel", forwardLabel, Centre, "+10s");
+    s.line("rem Only for a round still on the air: its newest moment.");
+    s.split("DemoLiveControls", "DemoLiveShow");
+    s.button("DemoLiveControls", "DemoBarLive", liveButton, "bar_button64.dds", "bar_button64_hover.dds",
+             "demo.seekDemoLive");
+    s.picture("DemoLiveControls", "DemoBarLiveDot", liveDot, "bar_live.dds", "0.95 0.22 0.18 1", "DemoLiveNewest");
+    s.picture("DemoLiveControls", "DemoBarLiveDotBehind", liveDot, "bar_live.dds", "0.55 0.56 0.54 1",
+              "DemoLiveBehind");
+    s.text("DemoLiveControls", "DemoBarLiveLabel", liveLabel, Left, none, "DemoLiveString");
     for (int i = 0; i < speedCount; ++i) {
         const Rect speed = { bar.speedX0 + i * (speedW + speedGap), rowY, speedW, buttonH };
         const Rect label = { speed.x, textY, speedW, 14 };
@@ -875,6 +893,12 @@ std::string demoProgressScript()
     s.button("DemoTagRange", "DemoBarTagRange", bar.tagRangeArea, none, none, "demo.setTagRangeToPointer");
     s.line("");
 
+    s.line("rem A round on the air that has nothing more to show yet.");
+    s.split("DemoLiveWait", "DemoLiveWaitShow");
+    s.picture("DemoLiveWait", "DemoBarLiveWaitBack", liveWaitBox, "bar_solid.dds", "0.10 0.11 0.12 0.85");
+    s.text("DemoLiveWait", "DemoBarLiveWaitText", liveWaitText, Centre, none, "DemoLiveWaitString");
+    s.line("");
+
     s.line("rem The time under the hover line (or the seek's target).");
     s.split("DemoProgressHover", "DemoHoverShow");
     const Rect tipRect = { bar.trackX, tipY, tipW, tipH };
@@ -951,6 +975,7 @@ std::vector<DemoViewerHudFile> demoViewerHudFiles()
         { "bar_grip.dds", DEMO_ICON(gripRows, white) },
         { "bar_pause.dds", DEMO_ICON(pauseRows, light) },
         { "bar_play.dds", DEMO_ICON(playRows, light) },
+        { "bar_live.dds", DEMO_ICON(liveRows, white) },
         { "bar_camera.dds", DEMO_ICON(cameraRows, light) },
         { "bar_roll.dds", DEMO_ICON(rollRows, light) },
         { "bar_cinema.dds", DEMO_ICON(cinemaRows, light) },

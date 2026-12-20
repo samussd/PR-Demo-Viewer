@@ -1772,7 +1772,12 @@ bool BF2Engine::mainLoop()
     // [CHOSEN, not recovered] Client VoIP updates are omitted.
     // [RETIRE-WHEN: client-voip-optional] Restore the voice update when game and voice client are available.
     if (game)
+    {
+        if (game->isPlayingDemo())                                  // [CHOSEN, not recovered] a live demo
+            if (IBase* const client = static_cast<IBase*>(game->queryInterface(IID_IGameClient)))
+                static_cast<IGameClient*>(client)->updateDemoLive();
         updateMenuPause(*savedPauseState, menuLogic != 0);          //  on the heap int
+    }
     {
         // [CHOSEN, not recovered] a demo seek also mutes: it simulates up to 90 ticks a frame.
         const bool hudOrMenuUp = menuLogic != 0

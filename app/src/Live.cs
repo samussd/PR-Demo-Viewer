@@ -170,7 +170,7 @@ namespace PRDemoViewer
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path));
-                using (var file = new FileStream(Path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                using (FileStream file = await OpenToWrite(token))
                 {
                     file.Seek(0, SeekOrigin.End);
                     Received = file.Length;
@@ -192,6 +192,23 @@ namespace PRDemoViewer
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 Set(Trouble.Unreachable);       // the file cannot be written: nothing to retry
+            }
+        }
+
+        // Open until there is nothing more to receive: that is how the viewer knows the round goes on
+        // (Game.Open's live). Its check keeps others from opening the file for a moment.
+        async Task<FileStream> OpenToWrite(CancellationToken token)
+        {
+            for (int left = 10; ; left--)
+            {
+                try
+                {
+                    return new FileStream(Path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                }
+                catch (IOException) when (left > 0)
+                {
+                }
+                await Task.Delay(100, token);
             }
         }
 
@@ -255,26 +272,5 @@ namespace PRDemoViewer
             return false;
         }
 
-        // A copy of what has arrived, for the viewer to open while this goes on writing: a demo cut where
-        // the copy ends. A round already over needs none.
-        public string Snapshot(string data)
-        {
-            if (Complete) return Path;
-            string copy = System.IO.Path.Combine(Folder(data), "watching.bf2demo");
-            long size = Received;
-            using (var source = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var target = new FileStream(copy, FileMode.Create, FileAccess.Write, FileShare.Read))
-            {
-                var buffer = new byte[1 << 20];
-                for (long left = size; left > 0;)
-                {
-                    int n = source.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
-                    if (n <= 0) break;
-                    target.Write(buffer, 0, n);
-                    left -= n;
-                }
-            }
-            return copy;
-        }
     }
 }

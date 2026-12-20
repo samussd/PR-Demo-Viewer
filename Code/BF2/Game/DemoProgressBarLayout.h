@@ -48,6 +48,14 @@ const int speedW = 36;
 const int speedGap = 4;
 const char* const speedLabels[speedCount] = { "0.25x", "0.5x", "1x", "2x", "4x", "8x" };
 const int speedRates[speedCount] = { 25, 50, 100, 200, 400, 800 };   // simulation rates
+// A round still on the air: the button that goes to its newest moment, left of -10 s, with a red dot while
+// the view is there and a grey one while it is behind; and the notice over the bar's middle, with the bar or
+// without it, while the world waits for more of the round.
+const Rect liveButton = { backButton.x - 4 - 64, rowY, 64, buttonH };
+const Rect liveDot = { liveButton.x + 7, rowY + 5, 8, 8 };
+const Rect liveLabel = { liveButton.x + 19, textY, liveButton.w - 21, 14 };
+const Rect liveWaitBox = { (hudWidth - 200) / 2, 412, 200, buttonH };
+const Rect liveWaitText = { liveWaitBox.x, liveWaitBox.y + 2 - textRaise, liveWaitBox.w, 14 };
 const Rect cameraIcon = { 6, row2Y + 4, 14, 10 };
 const int smoothW = 18;
 const int smoothGap = 3;

@@ -57,6 +57,7 @@ through, on PR's scale (its default is 1).
 | Left / right arrow | 10 seconds back / forward |
 | - / = | Slower / faster, by a step the file sets (0.25x by default), from one step up to 10x |
 | Home | Back to the start |
+| End | A [round on the air](#rounds-on-the-air): its newest moment |
 | Right mouse button | Next camera: free → third person → first person → free |
 | Mouse, W/A/S/D, Left Ctrl/Z | Free camera: turn, fly, down/up. Shift is slow; W pressed twice, or the fast key, is fast |
 | Mouse, mouse wheel | Third person: angle and distance |
@@ -185,6 +186,25 @@ Seeking uses checkpoints taken every minute. A jump starts at the last one at le
 and plays from there without drawing, the last 25 s in full. A checkpoint also has the effects that were
 playing and how old they were, so the smoke, fires and explosions at the target are the ones normal playback
 shows. A jump takes about 0.6 s.
+
+## Rounds on the air
+
+With `OPENBF2_DEMO_LIVE=1` the demo may still be being written, as PR Demo Viewer does with a round it
+receives while it is played. It is live for as long as another program has the file open for writing and its
+zlib stream has not ended; after that it is a demo like any other.
+
+- `DemoRecorder` keeps the pass that finds the demo's length open and goes on with it once a second
+  (`readArrived`). Playback takes only frames that came whole.
+- The loading pass ends at the newest moment instead of the start. The newest moment to play is 10 s before
+  the last tick that came: a server writes a demo in lumps of a few seconds, and the network adds its own.
+- When there is nothing more to play, the world stands still and the bar says so (`GameClient::update`,
+  `updateDemoLive`); the camera still moves. It goes on once 10 s are there again. A speed above 1x falls
+  back to 1x at the newest moment.
+- The bar has a button for the newest moment (`demo.seekDemoLive`), with a red dot while the view is live.
+  The bar then ends where the view is, so the time reads `25:39 / 25:39` and the 10 s do not look like a
+  delay. After a pause, a slower speed or a seek back, the total goes on from there by the clock.
+- Markers, checkpoints and the long smoke of tank rounds are taken from what comes as it is played the first
+  time.
 
 ## Language
 
