@@ -409,6 +409,10 @@ int   textureManagerSwapRecreateMode(int value);
 // [CHOSEN, not recovered] 1: getTexture reads a new texture at once even while a map loads (the
 // loading screen's fonts). Returns the old value, as the three above.
 int   textureManagerSwapReadNow(int value);
+// The texturemanager.customTextureSuffix console property's arms (TM+0xBC, and +0xD8 on a set):
+// a level's init.con names the camouflage variant ("woodland", "marlinins"...) of its textures.
+vc71::string textureManagerGetFileSuffix();
+void         textureManagerSetFileSuffix(const vc71::string& suffix);
 // sub_10018550 - create a code-made 2D texture (depth 1) through the normal create path; `existing`
 // non-null re-creates into that wrapper (the onDeviceReset arm).
 void* textureManagerCreateEmpty(unsigned int w, unsigned int h, unsigned int format,

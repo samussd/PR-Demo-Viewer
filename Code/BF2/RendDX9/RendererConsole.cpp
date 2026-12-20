@@ -24,6 +24,7 @@ namespace dx9rend {
 
 extern IBase* g_PostProductionFrameWorkOwner;     // BF2Render.cpp - ds:0x1023F7C0
 extern void*  g_rendererBase;                     // RendDX9Init.cpp - dword_1023B970
+extern void*  g_textureManager;                   // TextureManager.cpp - dword_1023B974
 extern IBase* g_Renderer;                         // BF2Render.cpp - dword_1023D098
 
 // BF2Render.cpp - Renderer::makeTopWorldScreen (0x1002C5F0) and the two forced-lod
@@ -206,6 +207,27 @@ void setWaterSpecularPower(float v)
 }
 
 
+// texturemanager.customTextureSuffix was missing too: PR's level init.con files run it (79 of the 86
+// installed maps: "woodland", "sovietx", "snow", "marlinins", "yugo"...) to pick the camouflage
+// variant of the vehicles, kits and props ("<texture>_<suffix>.dds" in the level's
+// objects_client.zip). Without it the console dropped the command and every texture kept its base
+// (desert) file. 1.50 repack RendDX9.dll: name "customTextureSuffix" 0x101E71E4, ctor 0x1005EFE0
+// (type "std::string", vtable 0x101E7160), active test 0x1005F0D0 (dword_1023B974, the texture
+// manager, non-null), executor 0x1005F0E0 (see textureManagerSetFileSuffix). Its object name,
+// "texturemanager" (0x101E7254), is set by the static initialiser 0x101CF200 with access 2 and
+// category 0, and its binding goes into this same list (0x10241668).
+std::string getCustomTextureSuffix()
+{
+    const vc71::string suffix = textureManagerGetFileSuffix();
+    return std::string(suffix.c_str(), suffix.size());
+}
+
+void setCustomTextureSuffix(const std::string& suffix)
+{
+    textureManagerSetFileSuffix(vc71::string(suffix.c_str()));
+}
+
+
 // The global lod-distance scales, which content scripts set.
 float getGlobalStaticMeshLodDistanceScale()        { return rendererGetLodDistanceScale(0x8B0); }
 void  setGlobalStaticMeshLodDistanceScale(float v) { rendererSetLodDistanceScale(0x8B0, v); }
@@ -279,6 +301,13 @@ BF2_CONSOLE_PROPERTY_FN(drawHud, bool, g_Renderer != 0,
 // renderer byte +0x6A8 (1.50 repack RendDX9.dll). Its active test is taken to be drawHud's.
 BF2_CONSOLE_PROPERTY_FN(drawNametags, bool, g_Renderer != 0,
                         rendererGetDrawNametags(), rendererSetDrawNametags, kRendererConsoleTag)
+
+// The second object of this list (see getCustomTextureSuffix): the defaults apply to the bindings
+// declared after them.
+BF2_CONSOLE_OBJECT("texturemanager", 2, 0)
+
+BF2_CONSOLE_PROPERTY_FN(customTextureSuffix, std::string, g_textureManager != 0,
+                        getCustomTextureSuffix(), setCustomTextureSuffix, kRendererConsoleTag)
 
 } // anonymous namespace
 

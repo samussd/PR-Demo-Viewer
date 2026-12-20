@@ -213,6 +213,9 @@ public:
     int           swapManaged(int v)             { const int o = m_managedTextures; m_managedTextures = v; return o; }
     unsigned char recreateMode() const           { return m_recreateFromStoredParams; }
     const vc71::string& originLabel() const      { return m_originLabel; }
+    // texturemanager.customTextureSuffix (see textureManagerSetFileSuffix).
+    const vc71::string& fileSuffix() const       { return m_fileSuffix; }
+    void setFileSuffix(const vc71::string& v)    { m_byteD8 = 1; m_fileSuffix = v; }
 
     // The two walks of sub_10018FD0 - see textureManagerSweep for the orchestration and the two
     // ECCore load-progress events posted between them.
@@ -1529,6 +1532,24 @@ int textureManagerSwapRecreateMode(int value)
 {
     TextureManager* tm = static_cast<TextureManager*>(g_textureManager);
     return tm ? tm->swapRecreateMode(static_cast<unsigned char>(value)) : 0;
+}
+
+// [CHOSEN, not recovered] as free functions: the arms of the texturemanager.customTextureSuffix
+// console property (RendererConsole.cpp). 1.50 repack RendDX9.dll executor 0x1005F0E0: with no
+// argument it returns a copy of TM+0xBC; with one it sets TM+0xD8 = 1, then assigns the argument
+// to TM+0xBC as given (no lowercasing). getTexture tries "<base>_<suffix>.dds" from then on, and
+// postLoadLevel's refreshFileSuffix swaps the textures already loaded.
+vc71::string textureManagerGetFileSuffix()
+{
+    TextureManager* tm = static_cast<TextureManager*>(g_textureManager);
+    return tm ? tm->fileSuffix() : vc71::string();
+}
+
+void textureManagerSetFileSuffix(const vc71::string& suffix)
+{
+    TextureManager* tm = static_cast<TextureManager*>(g_textureManager);
+    if (tm)
+        tm->setFileSuffix(suffix);
 }
 
 int textureManagerSwapReadNow(int value)
