@@ -255,9 +255,6 @@ public:
     bool  m_lockApplied;                              // m_yaw and m_pitch count from the lock's axes
     bool  m_lockOnFoot;
     int   m_lockPart;                                 // demoBar::LockPart
-    int   m_bodyPart;                                 // the soldier's part m_bodyPoint is of, 0 for none
-    int   m_bodyPlayerId;
-    Vec3  m_bodyPoint;                                // from his origin in his axes, eased
     int   m_lockPlayerId;
     const world::IObjectTemplate* m_lockTemplate;     // the root's; only compared
     WeakPtr<world::IObject> m_lockSource;             // the object the axes come from

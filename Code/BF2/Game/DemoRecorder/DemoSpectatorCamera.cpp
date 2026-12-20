@@ -100,7 +100,6 @@ bool   s_lockOnFoot = true;
 bool   s_lockPartHere[demoBar::lockPartCount] = { true, true, true, true };
 double s_lockPartsClock = -1.0;
 const double lockPartsEvery = 0.1;             // seconds between two looks at what he has
-const float bodyPartEase = 0.20f;              // seconds: a soldier's head or torso without its sway
 bool s_freeFlying = true;                      // the view is the free camera
 int s_playerFlight = demoBar::Flight_Off;      // how the view gets to the player it changes to
 // The arrow keys (holdDemoViewKeys): which are held, and how fast the two values move now, in degrees
@@ -850,9 +849,6 @@ DemoSpectatorCamera::DemoSpectatorCamera(DemoRecorder* recorder)
     m_lockApplied      = false;                 // [CHOSEN, not recovered] the camera lock
     m_lockOnFoot       = false;
     m_lockPart         = demoBar::LockPart_Auto;
-    m_bodyPart         = 0;
-    m_bodyPlayerId     = -1;
-    m_bodyPoint.x = m_bodyPoint.y = m_bodyPoint.z = 0.0f;
     m_lockPlayerId     = -1;
     m_lockTemplate     = 0;
     m_lockSourceTemplate = 0;
@@ -1831,27 +1827,11 @@ void DemoSpectatorCamera::lockedOn(world::IPlayer* player, world::IObject* root,
         if (!on.source->getTemplate() || on.source->getTemplate()->getClassID() != world::CID_SoldierTemplate
             || !static_cast<world::Soldier*>(on.source)->demoPartTransform(wanted, pose))
             return;
-        const bool same = m_bodyPart == wanted && m_bodyPlayerId == m_currentPlayerId;
-        const Mat4& body = on.source->getAbsoluteTransformation();
-        m_bodyPart     = wanted;
-        m_bodyPlayerId = m_currentPlayerId;
-        if (wanted == demoBar::LockPart_Weapon)
-        {
-            // The weapon itself, place and axes, with all his animations do to it.
-            on.frame.mult(pose, body);
-            squareAxes(on.frame);
-            on.part = wanted;
-            return;
-        }
-        // The head and the torso keep the aim's axes, and their place is eased in the soldier's own: he
-        // moves and turns as he is, and his steps do not shake the view.
-        const float ease = same ? smoothFraction(bodyPartEase, m_smoothStep) : 1.0f;
-        m_bodyPoint.x += (pose.m[12] - m_bodyPoint.x) * ease;
-        m_bodyPoint.y += (pose.m[13] - m_bodyPoint.y) * ease;
-        m_bodyPoint.z += (pose.m[14] - m_bodyPoint.z) * ease;
-        for (int i = 0; i < 3; ++i)
-            on.frame.m[12 + i] = body.m[i] * m_bodyPoint.x + body.m[4 + i] * m_bodyPoint.y
-                               + body.m[8 + i] * m_bodyPoint.z + body.m[12 + i];
+        // The part itself, place and axes, with all his animations do to it: the head turns and nods,
+        // and rises and falls with his steps; the torso leans and twists; the weapon swings. Only the
+        // first choice, the view, turns with his aim alone.
+        on.frame.mult(pose, on.source->getAbsoluteTransformation());
+        squareAxes(on.frame);
         on.part = wanted;
         return;
     }
