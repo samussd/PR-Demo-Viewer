@@ -60,8 +60,14 @@ ReShade works with the viewer. In its setup:
 
 ### Reporting a problem
 
-**Settings > Open logs folder** shows the files to send: `engine.log` and `RendDX9Rebuilt.log`, before
-opening another demo, which starts them again.
+Each demo leaves a problem report when it closes: a zip with its logs, the crash file if there is one, the
+graphics settings and a summary of the computer, the demo and how it ended. Nothing is sent anywhere.
+
+- **After a crash** a window names the file to send. The last five of these are kept, and the last five of
+  demos that closed normally.
+- **Settings > Open problem reports** opens their folder, with the newest one selected.
+
+A report names the graphics card, the processor and the memory. Its crash file may include the Windows user name.
 
 ## Controls
 

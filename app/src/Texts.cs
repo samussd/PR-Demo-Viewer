@@ -45,7 +45,7 @@ namespace PRDemoViewer
         public static string Refresh => T("Refresh list", "Atualizar lista", "Actualizar lista", "Обновить список");
         public static string ChangeFolder => T("Change PR folder", "Trocar pasta do PR", "Cambiar carpeta de PR", "Изменить папку PR");
         public static string LookForUpdates => T("Check for updates on opening", "Procurar atualizações ao abrir", "Buscar actualizaciones al abrir", "Проверять обновления при запуске");
-        public static string OpenLogs => T("Open logs folder", "Abrir pasta de registros", "Abrir carpeta de registros", "Открыть папку журналов");
+        public static string OpenReports => T("Open problem reports", "Abrir relatórios de problemas", "Abrir informes de problemas", "Открыть отчёты о проблемах");
         public static string Settings => T("Settings", "Configurações", "Configuración", "Настройки");
         public static string Language => T("Language", "Idioma", "Idioma", "Язык");
         public static string Uninstall => T("Uninstall", "Desinstalar", "Desinstalar", "Удалить программу");
@@ -118,11 +118,37 @@ namespace PRDemoViewer
             "Falta o Visual C++ Redistributable (x86). Baixar o instalador da Microsoft?",
             "Falta Visual C++ Redistributable (x86). ¿Descargar el instalador de Microsoft?",
             "Не хватает Visual C++ Redistributable (x86). Скачать установщик Microsoft?");
-        public static string Crashed(string log) => T(
-            "The game closed with an error. The logs are in " + log,
-            "O jogo fechou com erro. Os registros estão em " + log,
-            "El juego se cerró con un error. Los registros están en " + log,
-            "Игра закрылась с ошибкой. Журналы находятся в " + log);
+        public static string DemoCrashed => T(
+            "The demo closed unexpectedly",
+            "A demo fechou de forma inesperada",
+            "La demo se cerró de forma inesperada",
+            "Демо неожиданно закрылось");
+        public static string ProgramFailed => T(
+            "The program found an error and has to close",
+            "O programa encontrou um erro e precisa fechar",
+            "El programa encontró un error y debe cerrarse",
+            "В программе произошла ошибка, она будет закрыта");
+        public static string CrashSend(string discord) => T(
+            "A problem report was saved on your computer. If you can, send this file to the developer on Discord (" + discord + "):",
+            "Um relatório do problema foi salvo no seu computador. Se possível, envie este arquivo ao desenvolvedor pelo Discord (" + discord + "):",
+            "Se guardó un informe del problema en tu equipo. Si puedes, envía este archivo al desarrollador por Discord (" + discord + "):",
+            "Отчёт о проблеме сохранён на вашем компьютере. Если можете, отправьте этот файл разработчику в Discord (" + discord + "):");
+        public static string CrashContents => T(
+            "It contains details of your computer, such as the graphics card and the memory, and may include your Windows user name. Nothing is sent automatically.",
+            "Ele contém especificações da sua máquina, como placa de vídeo e memória, e pode incluir seu nome de usuário do Windows. Nada é enviado automaticamente.",
+            "Contiene especificaciones de tu equipo, como la tarjeta gráfica y la memoria, y puede incluir tu nombre de usuario de Windows. Nada se envía automáticamente.",
+            "В нём есть сведения о компьютере, например о видеокарте и памяти, и может быть ваше имя пользователя Windows. Автоматически ничего не отправляется.");
+        public static string CrashLater => T(
+            "To find it later: Settings > Open problem reports.",
+            "Para encontrá-lo depois: Configurações > Abrir relatórios de problemas.",
+            "Para encontrarlo después: Configuración > Abrir informes de problemas.",
+            "Найти его позже: Настройки > Открыть отчёты о проблемах.");
+        public static string OpenFolder => T("Open folder", "Abrir pasta", "Abrir carpeta", "Открыть папку");
+        public static string ReportFailed(string folder) => T(
+            "The problem report could not be written to " + folder,
+            "Não consegui salvar o relatório do problema em " + folder,
+            "No pude guardar el informe del problema en " + folder,
+            "Не удалось сохранить отчёт о проблеме в " + folder);
         // "demo" keeps its form in Russian.
         public static string Ready(int count) => T(
             count + (count == 1 ? " demo" : " demos") + " in {0}",

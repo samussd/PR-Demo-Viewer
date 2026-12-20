@@ -45,6 +45,7 @@ namespace PRDemoViewer
     public partial class MainWindow : Window
     {
         readonly string data;
+        readonly Reports reports;
         readonly Dictionary<string, string> settings = new Dictionary<string, string>();
         readonly ObservableCollection<Row> rows = new ObservableCollection<Row>();
         readonly Durations durations;
@@ -55,9 +56,10 @@ namespace PRDemoViewer
         Update update;
         bool downloading;
 
-        public MainWindow(string data, string file)
+        internal MainWindow(string data, string file, Reports reports)
         {
             this.data = data;
+            this.reports = reports;
             durations = new Durations(Path.Combine(data, "durations.txt"));
             InitializeComponent();
             List.ItemsSource = rows;
@@ -77,6 +79,7 @@ namespace PRDemoViewer
             ShowTexts();
             if (file != null) Add(file);
             FindUpdate();
+            if (!DemoOpen) Task.Run(reports.GatherUnfinished);
         }
 
         // Every text that does not depend on a demo, in the current language.
@@ -92,7 +95,7 @@ namespace PRDemoViewer
             FolderItem.Header = Texts.ChangeFolder;
             UpdatesItem.Header = Texts.LookForUpdates;
             UpdatesItem.IsChecked = LooksForUpdates;
-            LogsItem.Header = Texts.OpenLogs;
+            ReportsItem.Header = Texts.OpenReports;
             UninstallItem.Header = Texts.Uninstall;
             ExitItem.Header = Texts.Exit;
             ProfileLabel.Text = Texts.ProfileLabel;
@@ -120,7 +123,7 @@ namespace PRDemoViewer
 
         // Discord has no page for an account's name: a click copies it and says so for a while in the
         // author's place.
-        const string DiscordName = "samwka";
+        internal const string DiscordName = "samwka";
         int discordClicks;
 
         async void OnDiscord(object sender, RoutedEventArgs e)
@@ -199,7 +202,7 @@ namespace PRDemoViewer
             if (!downloading) FindUpdate();
         }
 
-        void OnLogs(object sender, RoutedEventArgs e) => Process.Start("explorer.exe", "\"" + data + "\"");
+        void OnReports(object sender, RoutedEventArgs e) => reports.Show(reports.Newest());
 
         // The viewer's keys, and whether the game takes the PR profile's own controls (mouse, Q, Tab...).
         string KeysFile => Path.Combine(data, "keys.txt");
@@ -423,9 +426,10 @@ namespace PRDemoViewer
         {
             var row = List.SelectedItem as Row;
             if (row == null || !WatchButton.IsEnabled) return;
+            Task messages;
             try
             {
-                game = Game.Open(row.Demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls);
+                game = Game.Open(row.Demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls, reports, out messages);
             }
             catch (GameException error)
             {
@@ -442,9 +446,13 @@ namespace PRDemoViewer
             ShowDetails();
             Process running = game;
             int code = await Task.Run(() => { running.WaitForExit(); return running.ExitCode; });
+            await Task.WhenAny(messages, Task.Delay(3000));         // its last words are still being written
+            string report = await Task.Run(() => reports.End(code));
             game = null;
             ShowDetails();
-            if (code != 0) Status.Text = Texts.Crashed(data);
+            if (report == null) Status.Text = Texts.ReportFailed(reports.Folder);
+            else if (code != 0 && new CrashWindow(Texts.DemoCrashed, report, DiscordName) { Owner = this }.ShowDialog() == true)
+                reports.Show(report);
         }
     }
 }

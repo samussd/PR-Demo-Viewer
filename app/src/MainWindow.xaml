@@ -14,7 +14,7 @@
         <MenuItem x:Name="KeysItem" Click="OnKeys"/>
         <MenuItem x:Name="FolderItem" Click="OnChooseFolder"/>
         <MenuItem x:Name="UpdatesItem" Click="OnUpdates"/>
-        <MenuItem x:Name="LogsItem" Click="OnLogs"/>
+        <MenuItem x:Name="ReportsItem" Click="OnReports"/>
         <MenuItem x:Name="UninstallItem" Click="OnUninstall"/>
       </MenuItem>
       <MenuItem x:Name="LanguageItem"/>
