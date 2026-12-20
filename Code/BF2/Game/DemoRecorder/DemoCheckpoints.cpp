@@ -383,6 +383,17 @@ bool captureDemoCheckpoint(DemoCheckpoint& out, int tick, const DemoRecorder::St
                     entry.position[2] = body.z;
                     out.bodies.push_back(entry);
                 }
+                if (templ && templ->getClassID() == world::CID_GenericProjectileTemplate)
+                {
+                    world::GenericProjectile* const projectile = static_cast<world::GenericProjectile*>(object);
+                    DemoCheckpoint::Projectile entry;
+                    entry.netId = it->first;
+                    entry.age = projectile->demoTicksSinceLaunch();
+                    entry.playerId = projectile->getPlayer() ? projectile->getPlayer()->getId() : -1;
+                    entry.team = projectile->getTeam();
+                    if (entry.age >= 0)
+                        out.projectiles.push_back(entry);
+                }
                 if (object && !object->getParent())
                     if (world::IPlayerControlObject* const pco = static_cast<world::IPlayerControlObject*>(
                             object->queryInterface(world::IID_IPlayerControlObject)))
@@ -670,6 +681,29 @@ unsigned int restoreDemoCheckpointTeams(const DemoCheckpoint& checkpoint)
         ++set;
     }
     return set;
+}
+
+unsigned int restoreDemoCheckpointProjectiles(const DemoCheckpoint& checkpoint)
+{
+    if (!io::networkManager)
+        return 0;
+    unsigned int launched = 0;
+    for (size_t i = 0; i < checkpoint.projectiles.size(); ++i)
+    {
+        const DemoCheckpoint::Projectile& entry = checkpoint.projectiles[i];
+        world::IObject* const object = io::networkManager->getObject(entry.netId);
+        if (!object || !object->getTemplate()
+            || object->getTemplate()->getClassID() != world::CID_GenericProjectileTemplate)
+            continue;
+        world::GenericProjectile* const projectile = static_cast<world::GenericProjectile*>(object);
+        projectile->demoLaunchAgain(entry.age);
+        object->updateFlags(0, 2);                          // as MissileInitEvent does
+        if (entry.playerId >= 0)
+            projectile->setPlayer(world::playerManager->getPlayerFromId(entry.playerId));
+        projectile->setTeam(entry.team);
+        ++launched;
+    }
+    return launched;
 }
 
 DemoCheckpointStore& DemoCheckpointStore::get()

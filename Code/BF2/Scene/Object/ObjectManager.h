@@ -308,6 +308,9 @@ public:
     // level unload whose deleteAllRegisteredObjects resets it, so far objects stopped updating
     // until playback caught up. This is that reset, for the demo's rewinds.
     void resetClientUpdateTick() { m_clientUpdateTick = 0; }
+    // [CHOSEN, not recovered] OpenBF2 addition for demo seeks: the objects of one template class
+    // in the per-step update map (the effects a seek's light steps must age).
+    void collectUpdatedObjects(unsigned int classId, std::vector<IObject*>& out) const;
 
 private:
     void getObjectsFromGridByRadiusInternal(bool collisionObjects, bool latencyObjects,

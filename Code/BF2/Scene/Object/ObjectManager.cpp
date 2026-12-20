@@ -2042,6 +2042,15 @@ void ObjectManager::addObjectToUpdate(IObject* object)
     m_updateObjects[object->getObjectId()] = object;             // IObject +0x10; lower_bound + insert_unique, then the store
 }
 
+void ObjectManager::collectUpdatedObjects(unsigned int classId, std::vector<IObject*>& out) const
+{
+    for (std::map<unsigned int, IObject*>::const_iterator it = m_updateObjects.begin();
+         it != m_updateObjects.end(); ++it)
+        if (it->second && it->second->getTemplate()
+            && it->second->getTemplate()->getClassID() == classId)
+            out.push_back(it->second);
+}
+
 void ObjectManager::removeObjectFromUpdate(IObject* object)
 {
     if (m_isUpdatingObjects)

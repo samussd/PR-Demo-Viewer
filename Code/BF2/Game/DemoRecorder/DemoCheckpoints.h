@@ -14,6 +14,7 @@
 #pragma once
 
 #include "DemoRecorder.h"
+#include "../../Math/Mat4.h"
 
 #include <string>
 #include <utility>
@@ -58,8 +59,31 @@ struct DemoCheckpoint
     // default team: the team its last occupant gave it. Nothing on the wire carries it - the
     // object's create event has only the default team - so the restore sets it again.
     std::vector<std::pair<unsigned short, int> > teams;
+    // Each projectile launched before the capture and not over yet (a grenade giving smoke, a mine). The
+    // object's create event brings it back unlaunched, as the server gives it to a player who joins.
+    struct Projectile
+    {
+        unsigned short netId;
+        int            age;            // ticks since the launch
+        int            playerId;       // -1 for none
+        int            team;
+    };
+    std::vector<Projectile> projectiles;
+    // The effects that play at the capture, with their age: the restore starts each of them at that age.
+    // Only the timeline pass knows them (effectsKnown); a seek from any other checkpoint starts early
+    // enough to run every long effect from its own start.
+    struct Effect
+    {
+        unsigned short owner;          // the networked object it is on; 0 for one in the world
+        bool           alone;          // in the world, and over: its particles play on
+        unsigned int   templateId;
+        int            age;            // ticks
+        Mat4           transform;      // of one in the world
+    };
+    std::vector<Effect> effects;
+    bool effectsKnown;
 
-    DemoCheckpoint() : tick(-1), nextRecvBlockIndex(0), eventCount(0), skippedGhosts(0) {}
+    DemoCheckpoint() : tick(-1), nextRecvBlockIndex(0), eventCount(0), skippedGhosts(0), effectsKnown(false) {}
 };
 
 // Builds a checkpoint of the current client world. False (with the reason) when the moment is not
@@ -80,6 +104,8 @@ unsigned int applyDemoCheckpointGhosts(const DemoCheckpoint& checkpoint, unsigne
 unsigned int restartDemoCheckpointDeaths(const DemoCheckpoint& checkpoint);
 // The teams the checkpoint kept for unoccupied control objects; returns how many were set.
 unsigned int restoreDemoCheckpointTeams(const DemoCheckpoint& checkpoint);
+// Launches the checkpoint's projectiles again, as long ago as they were; returns how many.
+unsigned int restoreDemoCheckpointProjectiles(const DemoCheckpoint& checkpoint);
 
 // The checkpoints of the open demo, in tick order.
 class DemoCheckpointStore

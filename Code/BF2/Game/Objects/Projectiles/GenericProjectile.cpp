@@ -56,8 +56,12 @@ extern IBase* g_bfCollisionHandler;
 namespace world {
 
 extern IBase* materialManager;      // ds:0x8AD2820, defined in Core/Globals.cpp
+IDemoShotListener* g_demoShotListener = 0;                           // [CHOSEN, not recovered]
 
 namespace {
+
+// [CHOSEN, not recovered] set while a demo checkpoint launches a projectile again (demoLaunchAgain)
+float s_demoLaunchedSecondsAgo = 0.0f;
 
 // IScaleable consists of the IBase quartet followed by setScale. Both activate and updateTracer
 // query exactly this IID before making the typed call at +0x10.
@@ -1108,6 +1112,8 @@ void GenericProjectile::activate()
 
     m_isActive = true;
     setObjectInDestroyList(false);
+    if (g_demoShotListener && s_demoLaunchedSecondsAgo <= 0.0f)                                          // [CHOSEN, not recovered]
+        g_demoShotListener->projectileLaunched(this);
     m_playedImpactEffectAtTick = 0;              // the impact-effect throttle, cleared on launch
 
     unsigned int setFlags = 0;
@@ -1168,7 +1174,7 @@ void GenericProjectile::activate()
     if (m_followComp)
         m_followComp->activate();
 
-    const float startDelay = m_template->m_field1D4;
+    const float startDelay = m_template->m_field1D4 - s_demoLaunchedSecondsAgo;
     if (startDelay <= 0.0f)
         startStartEffect();
     else
@@ -1177,6 +1183,8 @@ void GenericProjectile::activate()
     float timeToLive = sampleRandomDistribution(m_template->m_timeToLive);
     if (getLocalPredict())
         timeToLive = 1.0f;
+    if (s_demoLaunchedSecondsAgo > 0.0f)                             // [CHOSEN, not recovered]
+        timeToLive = timeToLive > s_demoLaunchedSecondsAgo ? timeToLive - s_demoLaunchedSecondsAgo : 0.0f;
     objectManager->postMessage(this, static_cast<TemplateMessage>(29), timeToLive);
 
     if (m_template->m_tracerScaler > 0.0f)
@@ -1235,6 +1243,25 @@ void GenericProjectile::activate()
     // This is the self-inclusive free helper, not Object's descendant-only virtual. The root must
     // receive 0x800 when SeekClosest hasUpdate(), or neither this motor nor seek/follow ever ticks.
     ::dice::hfe::world::updateFlagsRecursive(this, setFlags, clearFlags);
+}
+
+int GenericProjectile::demoTicksSinceLaunch() const
+{
+    if (!m_isActive || m_byte181)
+        return -1;
+    const int ticks = static_cast<int>(WorldPref::getTickCount()) - static_cast<int>(m_dword1BC);
+    return ticks > 0 ? ticks : 0;
+}
+
+void GenericProjectile::demoLaunchAgain(int ticks)
+{
+    const float seconds = static_cast<float>(ticks) / 30.0f;
+    s_demoLaunchedSecondsAgo = seconds;
+    activate();                                      // one stuck to something already is: its times only
+    s_demoLaunchedSecondsAgo = 0.0f;
+    m_exactLaunchTime = static_cast<float>(g_system->getExactTime()) - seconds;
+    m_worldLaunchTime = static_cast<float>(WorldPref::getWorldTime()) - seconds;
+    m_dword1BC = WorldPref::getTickCount() - static_cast<unsigned int>(ticks);
 }
 
 // . Every child receives message 68 and then message 0 before the walk

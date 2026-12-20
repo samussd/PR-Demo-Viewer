@@ -10,6 +10,7 @@
 #include <cstring>
 #include <map>
 #include <new>
+#include <set>
 #include <vector>
 
 #include "../../Core/Ids.h"
@@ -62,10 +63,12 @@
 #include "../DemoRecorder/DemoRecorder.h"
 #include "../DemoRecorder/DemoSpectatorCamera.h"   // [CHOSEN, not recovered] demo seeking keeps the view
 #include "../DemoRecorder/DemoTimeline.h"          // [CHOSEN, not recovered] the demo bar's markers
+#include "../DemoRecorder/DemoShotEffects.h"       // [CHOSEN, not recovered] long effects of shots not in a demo
 #include "../Utility/Vars.h"                       // [CHOSEN, not recovered] demo-timeline-prepass
 #include "../DemoRecorder/DemoStateDump.h"          // [CHOSEN, not recovered] OPENBF2_STATE_DUMP
 #include "../DemoRecorder/DemoCheckpoints.h"        // [CHOSEN, not recovered] demo checkpoints
 #include "../../Geom/ParticleSystem/ParticleSystemManager.h" // [CHOSEN] particles of destroyed effects
+#include "../Objects/Fx/EffectBundle.h"             // [CHOSEN] effects aged through a seek's light steps
 #include "../HudInformationLayer.h"                 // [CHOSEN] the HUD pointer across a seek
 #include "../Common/DataBlockManager.h"             // [CHOSEN] checkpoints: a data block in transit
 #include "../Common/StringManager.h"                // [CHOSEN] checkpoints: a string in transit
@@ -403,9 +406,22 @@ const double demoSeekBudgetSeconds = 0.25;
 // within a few ticks of the death.
 const float demoRagDollNetWaitSeconds = 0.5f;
 const int demoSeekMaxTicksPerFrame = 10000;
-// The last ticks before the target (5 s of the recording) run the full stepWorld, so animations,
-// vehicles and effects settle; the ticks before them take stepWorldForSeek.
-const int demoSeekSettleTicks = 150;
+// The last ticks before the target (25 s of the recording) run the full stepWorld, so animations,
+// vehicles and effects settle; the ticks before them take stepWorldForSeek. 25 s holds nearly every
+// effect of the mod from its start (an explosion's dust lasts up to 24 s); the longer ones (a
+// wreck's fire, smoke) come from the light steps (DemoSeekEffects below).
+const int demoSeekSettleTicks = 750;
+// [CHOSEN, not recovered] A checkpoint of the timeline pass has the effects that play at its tick. A seek
+// that restores any other starts its light steps this far (2 min, the longest timed effect of the mod)
+// before its full ones, so an effect still alive at the target was started by those steps, not lost
+// with the reset.
+const int demoSeekEffectTicks = 3600;
+// [CHOSEN, not recovered] The full steps owed after a restore (s_demoRestoreFullSteps).
+const int demoRestoreSteps = 30;
+// [CHOSEN, not recovered] A forward seek restores a checkpoint instead of stepping on from the world
+// tick when that saves more than this many light steps: a restore costs about 120 ms, a light step
+// about 0.085 ms.
+const int demoSeekRestoreSavesTicks = 1800;
 double s_demoSeekSecondsPerTick = 0.0003;
 // Set by seekDemo when it lifted a pause; update restores the pause when the seek ends.
 bool s_demoSeekRepause = false;
@@ -435,7 +451,13 @@ const int demoTimelinePrepassEndMargin = 30;
 // demo rewind the smoke of the later time hung on in the earlier one. Each world reset of a demo
 // clears them. A system still held by a particle of another emitter (byte +5) belongs to that
 // emitter; clearing an emitter lets go of such systems, so a few passes catch them too.
-void clearDetachedParticles()
+bool detachedWithParticles(geom::IParticleSystemInstance* system)
+{
+    return system && !reinterpret_cast<const unsigned char*>(system)[5] && !system->getEffectController()
+        && !system->reserved12() && system->reserved39() > 0;
+}
+void clearDetachedParticles(const std::set<geom::IParticleSystemInstance*>& keep =
+                                std::set<geom::IParticleSystemInstance*>())
 {
     geom::IParticleSystemManager* const manager = geom::asParticleSystemManager(
         classManager->getSingleton(std::string("ParticleSystemManager")));
@@ -453,8 +475,7 @@ void clearDetachedParticles()
             if (!first || i >= static_cast<unsigned int>(systems->end() - first))
                 break;
             geom::IParticleSystemInstance* const system = first[i];
-            if (!system || reinterpret_cast<const unsigned char*>(system)[5] || system->getEffectController()
-                || system->reserved12() || system->reserved39() <= 0)
+            if (!detachedWithParticles(system) || keep.count(system))
                 continue;
             system->reserved02();                       // clear particles
             any = true;
@@ -468,6 +489,510 @@ void clearDetachedParticles()
         std::fprintf(stderr, "[DEMO] %u particle systems of destroyed effects cleared\n", cleared);
         std::fflush(stderr);
     }
+}
+
+// [CHOSEN, not recovered] The particles of a seek's full steps: the renderer updates the particle
+// systems once per drawn frame, by the frame's time, but a seek simulates many ticks per frame, so
+// effects started in its full steps kept nearly all their particle life and played on at the
+// target. Each full step of a seek updates them by its tick instead.
+void updateParticlesForSeek(float dt)
+{
+    geom::IParticleSystemManager* const manager = geom::asParticleSystemManager(
+        classManager->getSingleton(std::string("ParticleSystemManager")));
+    if (manager)
+        manager->update(dt);
+}
+
+// [CHOSEN, not recovered] The effects a seek's light steps carry along. A light step updates no
+// object, so an effect the stream started then - a vehicle's death, a networked round's detonation,
+// a smoke grenade's smoke - kept its whole lifetime, its particles frozen, until the seek's full
+// steps, and the effects of all the skipped time played at the target. From a seek's first light
+// step until its full steps begin, each free effect (alive then, or started meanwhile) takes the
+// lifetime half of its update on every light step (EffectBundle::stepForDemoSeek); an effect on an
+// owner lives as long as the owner. Each one notes the light time (s_demoSeekLightClock) it came in
+// at; when the full steps begin, every one still there has its particles aged by the light time it
+// lived (advanceForDemoSeek), and the particles of effects destroyed meanwhile are cleared.
+// Except the ones that play on alone for long (DemoSeekDetached): those a seek found playing, and those
+// an effect that ended in its light steps let go of. They are aged the same way.
+struct DemoSeekBundle
+{
+    WeakPtr<world::IObject> object;
+    double lightClockIn;
+    int startTick;
+};
+double s_demoSeekLightClock = 0.0;
+// [CHOSEN, not recovered] The effects a checkpoint keeps (DemoCheckpoint::effects). The timeline pass
+// notes every effect in the world that lasts longer than a seek's full steps, its particles included;
+// a checkpoint takes the ones that still play, and the ones on an owner from s_demoSeekOwnedBundles.
+// One that went before its time was stopped by what it belonged to (a missile's trail).
+struct DemoEffectNote
+{
+    WeakPtr<world::IObject> object;
+    unsigned int templateId;
+    Mat4 transform;
+    int startTick;
+    int overTick;                       // its own lifetime ends; -1: plays until it is stopped
+    int goneTick;                       // and its last particle dies
+};
+std::vector<DemoEffectNote> s_demoEffectNotes;
+// After a restore, until its full steps are done: the checkpoint's effects on an owner that no bundle has
+// taken the age of yet. The owner is the restored object, not a later one with its network id.
+struct DemoSeekOwnedAge
+{
+    WeakPtr<world::IObject> owner;
+    unsigned short ownerId;
+    unsigned int templateId;
+    int age;
+};
+std::vector<DemoSeekOwnedAge> s_demoSeekOwnedAges;
+double s_demoSeekAgeIn = 0.0;           // how long the effects being added have already lived
+struct DemoSeekDetached
+{
+    geom::IParticleSystemInstance* system;              // the manager's; checked against its list
+    double lightClockIn;
+};
+const double demoSeekDetachedSeconds = 120.0;           // the longest any of them plays on
+std::vector<DemoSeekDetached> s_demoSeekDetached;
+int s_demoSeekPruneSteps = 0;
+
+// The particle systems of s_demoSeekDetached that still exist and still play on alone. A system whose
+// last particle died is the manager's to free, and its address another system's.
+void findDetachedSystems(std::set<geom::IParticleSystemInstance*>& found)
+{
+    geom::IParticleSystemManager* const manager = geom::asParticleSystemManager(
+        classManager->getSingleton(std::string("ParticleSystemManager")));
+    const geom::ParticleSystemInstanceList* const systems = manager ? manager->getInstances() : 0;
+    if (!systems || !systems->begin())
+        return;
+    for (geom::IParticleSystemInstance* const* it = systems->begin(); it != systems->end(); ++it)
+        if (detachedWithParticles(*it))
+            found.insert(*it);
+}
+void addDemoSeekDetached(geom::IParticleSystemInstance* system, double alone = 0.0)
+{
+    for (size_t i = 0; i < s_demoSeekDetached.size(); ++i)
+        if (s_demoSeekDetached[i].system == system)                         // an address used again
+            s_demoSeekDetached.erase(s_demoSeekDetached.begin() + i--);
+    DemoSeekDetached detached;
+    detached.system = system;
+    detached.lightClockIn = s_demoSeekLightClock - alone;
+    s_demoSeekDetached.push_back(detached);
+}
+// A long pass (the timeline's) forgets the ones whose particles would be gone by now.
+void pruneDemoSeekDetached()
+{
+    if (s_demoSeekDetached.empty())
+        return;
+    std::set<geom::IParticleSystemInstance*> playing;
+    findDetachedSystems(playing);
+    size_t live = 0;
+    for (size_t i = 0; i < s_demoSeekDetached.size(); ++i)
+    {
+        const DemoSeekDetached detached = s_demoSeekDetached[i];
+        if (!playing.count(detached.system))
+            continue;
+        if (s_demoSeekLightClock - detached.lightClockIn > demoSeekDetachedSeconds)
+        {
+            detached.system->reserved02();                                  // clear particles
+            continue;
+        }
+        s_demoSeekDetached[live++] = detached;
+    }
+    s_demoSeekDetached.resize(live);
+}
+std::vector<DemoSeekBundle> s_demoSeekBundles;          // free: a lifetime step on each light step
+std::vector<DemoSeekBundle> s_demoSeekOwnedBundles;     // on an owner: aged at the end only
+std::vector<WeakPtr<world::IObject> > s_demoSeekNewBundles;
+bool s_demoSeekTracking = false;
+bool s_demoSeekStepWasFull = false;
+// [CHOSEN, not recovered] the log line each seek ends with: its wall time and its steps
+double s_demoSeekStartWall = -1.0;
+int s_demoSeekLightSteps = 0;
+int s_demoSeekFullSteps = 0;
+
+// The networked object an effect is on, or 0.
+unsigned short demoEffectOwner(world::IObject* object)
+{
+    for (world::IObject* owner = object->getParent(); owner; owner = owner->getParent())
+        if (const io::INetworkable* const networkable = owner->getNetworkable())
+            return networkable->m_networkableId;
+    return 0;
+}
+
+// Noting for the checkpoints: only what is still to be seen when a seek from the next one ends.
+void noteDemoEffect(world::IObject* object, int tick)
+{
+    const world::EffectBundle* const bundle = static_cast<world::EffectBundle*>(object);
+    world::IObjectTemplate* const effectTemplate = const_cast<world::IObjectTemplate*>(object->getTemplate());
+    const float left = bundle->demoSeekSecondsLeft();
+    const float particles = world::demoEffectParticleSeconds(effectTemplate);
+    if (left >= 0.0f && left + particles <= world::g_demoSeekSettleSeconds)
+        return;
+    DemoEffectNote note;
+    note.object = object->getWeakPtr();
+    note.templateId = effectTemplate->getId();
+    note.transform = object->getAbsoluteTransformation();
+    note.startTick = tick;
+    note.overTick = left < 0.0f ? -1 : tick + static_cast<int>(left * 30.0f);
+    note.goneTick = left < 0.0f ? -1 : tick + static_cast<int>((left + particles) * 30.0f);
+    s_demoEffectNotes.push_back(note);
+}
+
+void addDemoSeekBundle(world::IObject* object)
+{
+    if (!object || object->isObjectDestroyed())
+        return;
+    DemoSeekBundle bundle;
+    bundle.object = object->getWeakPtr();
+    bundle.lightClockIn = s_demoSeekLightClock - s_demoSeekAgeIn;
+    bundle.startTick = WorldPref::getTickCount() - static_cast<int>(s_demoSeekAgeIn * 30.0);
+    if (object->getParent() || object->getObjectCacheID())
+    {
+        // the start an update owes it (a smoke grenade's smoke), which no light step would give
+        static_cast<world::EffectBundle*>(object)->startForDemoSeek();
+        // one that played at the checkpoint the seek restored is as old as it was there
+        const unsigned short owner = s_demoSeekOwnedAges.empty() ? 0 : demoEffectOwner(object);
+        for (size_t i = 0; owner && i < s_demoSeekOwnedAges.size(); ++i)
+            if (s_demoSeekOwnedAges[i].ownerId == owner
+                && s_demoSeekOwnedAges[i].templateId == object->getTemplate()->getId()
+                && s_demoSeekOwnedAges[i].owner.get() == io::networkManager->getObject(owner))
+            {
+                bundle.lightClockIn -= s_demoSeekOwnedAges[i].age / 30.0;
+                bundle.startTick -= s_demoSeekOwnedAges[i].age;
+                s_demoSeekOwnedAges.erase(s_demoSeekOwnedAges.begin() + i);
+                break;
+            }
+        s_demoSeekOwnedBundles.push_back(bundle);
+    }
+    else
+    {
+        s_demoSeekBundles.push_back(bundle);
+        if (DemoShotEffects::get().noting())
+            noteDemoEffect(object, bundle.startTick);
+    }
+}
+
+// The ones init()ed since the last step: their owner, if any, and their place are set by now.
+void takeNewDemoSeekBundles()
+{
+    for (size_t i = 0; i < s_demoSeekNewBundles.size(); ++i)
+        addDemoSeekBundle(s_demoSeekNewBundles[i].get());
+    s_demoSeekNewBundles.clear();
+}
+
+void beginDemoSeekEffects(const std::vector<DemoSeekOwnedAge>* ages = 0)
+{
+    if (s_demoSeekTracking)
+        return;
+    s_demoSeekTracking = true;
+    s_demoSeekBundles.clear();
+    s_demoSeekOwnedBundles.clear();
+    s_demoSeekNewBundles.clear();
+    s_demoSeekOwnedAges.clear();
+    if (ages)
+        s_demoSeekOwnedAges = *ages;
+    s_demoSeekLightClock = 0.0;
+    s_demoSeekPruneSteps = 0;
+    s_demoSeekStepWasFull = false;
+    s_demoSeekDetached.clear();
+    std::set<geom::IParticleSystemInstance*> playing;
+    findDetachedSystems(playing);
+    for (std::set<geom::IParticleSystemInstance*>::const_iterator it = playing.begin();
+         it != playing.end(); ++it)
+        addDemoSeekDetached(*it);
+    std::vector<world::IObject*> existing;
+    world::objectManager->collectUpdatedObjects(world::CID_EffectBundleTemplate, existing);
+    for (size_t i = 0; i < existing.size(); ++i)
+        addDemoSeekBundle(existing[i]);
+    world::g_demoSeekNewBundles = &s_demoSeekNewBundles;
+}
+
+// After a full step among the light ones (a restore's first ones, those of a shot in the air).
+void demoSeekFullStepDone()
+{
+    if (!s_demoSeekTracking)
+        return;
+    takeNewDemoSeekBundles();
+    s_demoSeekStepWasFull = true;
+}
+
+void stepDemoSeekEffects(float dt)
+{
+    // The full steps before this one ran the effects themselves; what those let go of plays on alone.
+    if (s_demoSeekStepWasFull && !DemoShotEffects::get().noting())
+    {
+        std::set<geom::IParticleSystemInstance*> playing;
+        findDetachedSystems(playing);
+        for (size_t i = 0; i < s_demoSeekDetached.size(); ++i)
+            playing.erase(s_demoSeekDetached[i].system);
+        for (std::set<geom::IParticleSystemInstance*>::const_iterator it = playing.begin();
+             it != playing.end(); ++it)
+            addDemoSeekDetached(*it);
+        s_demoSeekOwnedAges.clear();
+    }
+    s_demoSeekStepWasFull = false;
+    takeNewDemoSeekBundles();
+    bool dropped = false;
+    size_t kept = 0;
+    std::vector<geom::IParticleSystemInstance*> outliving;
+    for (size_t i = 0; i < s_demoSeekBundles.size(); ++i)
+    {
+        world::IObject* const object = s_demoSeekBundles[i].object.get();
+        if (!object || !static_cast<world::EffectBundle*>(object)->stepForDemoSeek(
+                dt, static_cast<float>(s_demoSeekLightClock + dt - s_demoSeekBundles[i].lightClockIn),
+                outliving))
+        {
+            dropped = true;
+            if (object && !object->isObjectDestroyed())         // taken by an owner since
+                s_demoSeekOwnedBundles.push_back(s_demoSeekBundles[i]);
+            continue;
+        }
+        if (kept != i)
+            s_demoSeekBundles[kept] = s_demoSeekBundles[i];
+        ++kept;
+    }
+    s_demoSeekBundles.resize(kept);
+    if (dropped)
+        world::objectManager->destroyObjects();     // what the next updateObjects would drain
+    s_demoSeekLightClock += dt;
+    for (size_t i = 0; i < outliving.size(); ++i)
+        addDemoSeekDetached(outliving[i]);
+    if (++s_demoSeekPruneSteps >= 900)
+    {
+        s_demoSeekPruneSteps = 0;
+        pruneDemoSeekDetached();
+    }
+    // a long pass (the timeline's, over the whole demo) forgets the owned effects gone meanwhile
+    if (s_demoSeekOwnedBundles.size() > 8192)
+    {
+        size_t live = 0;
+        for (size_t i = 0; i < s_demoSeekOwnedBundles.size(); ++i)
+            if (s_demoSeekOwnedBundles[i].object.get())
+            {
+                if (live != i)
+                    s_demoSeekOwnedBundles[live] = s_demoSeekOwnedBundles[i];
+                ++live;
+            }
+        s_demoSeekOwnedBundles.resize(live);
+    }
+}
+
+unsigned int ageDemoSeekBundles(const std::vector<DemoSeekBundle>& bundles)
+{
+    unsigned int aged = 0;
+    for (size_t i = 0; i < bundles.size(); ++i)
+    {
+        world::IObject* const object = bundles[i].object.get();
+        const double seconds = s_demoSeekLightClock - bundles[i].lightClockIn;
+        if (!object || object->isObjectDestroyed() || seconds <= 0.0)
+            continue;
+        static_cast<world::EffectBundle*>(object)->advanceForDemoSeek(static_cast<float>(seconds));
+        ++aged;
+    }
+    return aged;
+}
+
+// age: at the start of the full steps (or the end of a seek still in its light steps); a world
+// reset only forgets the effects, which it destroys.
+void endDemoSeekEffects(bool age)
+{
+    if (!s_demoSeekTracking)
+        return;
+    if (age)
+        takeNewDemoSeekBundles();
+    s_demoSeekTracking = false;
+    world::g_demoSeekNewBundles = 0;
+    if (age)
+    {
+        const double start = g_system->getWallClockTime();
+        const unsigned int free = ageDemoSeekBundles(s_demoSeekBundles);
+        const unsigned int owned = ageDemoSeekBundles(s_demoSeekOwnedBundles);
+        pruneDemoSeekDetached();
+        std::set<geom::IParticleSystemInstance*> keep;
+        for (size_t i = 0; i < s_demoSeekDetached.size(); ++i)
+        {
+            keep.insert(s_demoSeekDetached[i].system);
+            world::advanceDetachedParticlesForDemoSeek(s_demoSeekDetached[i].system,
+                static_cast<float>(s_demoSeekLightClock - s_demoSeekDetached[i].lightClockIn));
+        }
+        clearDetachedParticles(keep);
+        std::fprintf(stderr, "[DEMO] seek: %u free and %u owned effects and %u particle systems on their "
+                     "own aged through %.0f s of light steps, %.0f ms\n", free, owned,
+                     static_cast<unsigned int>(s_demoSeekDetached.size()), s_demoSeekLightClock,
+                     (g_system->getWallClockTime() - start) * 1000.0);
+        std::fflush(stderr);
+    }
+    s_demoSeekBundles.clear();
+    s_demoSeekOwnedBundles.clear();
+    s_demoSeekNewBundles.clear();
+    s_demoSeekDetached.clear();
+    s_demoSeekOwnedAges.clear();
+}
+
+// [CHOSEN, not recovered] The effects that play now, for the checkpoint the timeline pass takes here: in
+// the world, only those a seek from it would still show.
+void keepDemoCheckpointEffects(DemoCheckpoint& checkpoint)
+{
+    takeNewDemoSeekBundles();
+    checkpoint.effects.clear();
+    checkpoint.effectsKnown = true;
+    const int settle = static_cast<int>(world::g_demoSeekSettleSeconds * 30.0f);
+    size_t live = 0;
+    for (size_t i = 0; i < s_demoEffectNotes.size(); ++i)
+    {
+        const DemoEffectNote note = s_demoEffectNotes[i];
+        world::IObject* const object = note.object.get();
+        const bool there = object && !object->isObjectDestroyed();
+        if ((there && (object->getParent() || object->getObjectCacheID()))      // taken by an owner since
+            || (!there && (note.overTick < 0 || checkpoint.tick + 2 < note.overTick))         // stopped
+            || (note.goneTick >= 0 && note.goneTick <= checkpoint.tick + settle))
+            continue;
+        s_demoEffectNotes[live++] = note;
+        DemoCheckpoint::Effect effect;
+        effect.owner = 0;
+        effect.alone = !there;
+        effect.templateId = note.templateId;
+        effect.age = checkpoint.tick - note.startTick;
+        effect.transform = there ? object->getAbsoluteTransformation() : note.transform;
+        checkpoint.effects.push_back(effect);
+    }
+    s_demoEffectNotes.resize(live);
+    for (size_t i = 0; i < s_demoSeekOwnedBundles.size(); ++i)
+    {
+        world::IObject* const object = s_demoSeekOwnedBundles[i].object.get();
+        if (!object || object->isObjectDestroyed()
+            || !static_cast<world::EffectBundle*>(object)->demoSeekPlaying())
+            continue;
+        DemoCheckpoint::Effect effect;
+        effect.owner = demoEffectOwner(object);
+        if (!effect.owner)
+            continue;
+        effect.alone = false;
+        effect.templateId = object->getTemplate()->getId();
+        effect.age = checkpoint.tick - s_demoSeekOwnedBundles[i].startTick;
+        effect.transform = Mat4::getIdentity();
+        checkpoint.effects.push_back(effect);
+    }
+}
+
+// The effect playing on an object (or on one of its children) that the seek does not follow yet, or 0.
+world::IObject* unmetDemoEffect(world::IObject* object, unsigned int templateId)
+{
+    for (world::IObject* child = object->getChild(); child; child = child->getSibling())
+    {
+        if (child->getTemplate() && child->getTemplate()->getId() == templateId
+            && child->getTemplate()->getClassID() == world::CID_EffectBundleTemplate
+            && static_cast<world::EffectBundle*>(child)->demoSeekPlaying())
+        {
+            bool met = false;
+            for (size_t i = 0; !met && i < s_demoSeekOwnedBundles.size(); ++i)
+                met = s_demoSeekOwnedBundles[i].object.get() == child;
+            if (!met)
+                return child;
+        }
+        if (world::IObject* const found = unmetDemoEffect(child, templateId))
+            return found;
+    }
+    return 0;
+}
+
+// [CHOSEN, not recovered] After a restore, before its first step: the checkpoint's effects at their age.
+// One on an owner comes back with the owner and takes its age when the seek meets it
+// (addDemoSeekBundle), and so does one in the world that a restored object starts (a missile's trail).
+// Any other is started again and lives its own lifetime here up to that age; its particles are aged
+// with the rest at the end of the light steps (endDemoSeekEffects).
+void restoreDemoCheckpointEffects(const DemoCheckpoint& checkpoint)
+{
+    if (!checkpoint.effectsKnown)
+        return;
+    const float dt = 1.0f / 30.0f;
+    std::vector<DemoSeekOwnedAge> owned;
+    for (size_t i = 0; i < checkpoint.effects.size(); ++i)
+        if (world::IObject* const owner = checkpoint.effects[i].owner
+                ? io::networkManager->getObject(checkpoint.effects[i].owner) : 0)
+        {
+            DemoSeekOwnedAge one;
+            one.owner = owner->getWeakPtr();
+            one.ownerId = checkpoint.effects[i].owner;
+            one.templateId = checkpoint.effects[i].templateId;
+            one.age = checkpoint.effects[i].age;
+            owned.push_back(one);
+        }
+    const size_t onOwners = owned.size();
+    beginDemoSeekEffects(&owned);
+    takeNewDemoSeekBundles();
+    // Those the restore itself started (restoreDemoCheckpointProjectiles): not among the updated
+    // objects before the next step, nor made while the seek was following.
+    for (size_t i = 0; i < owned.size(); ++i)
+        if (world::IObject* const object = unmetDemoEffect(owned[i].owner.get(), owned[i].templateId))
+            addDemoSeekBundle(object);
+    const size_t restored = s_demoSeekBundles.size();
+    unsigned int found = 0, started = 0;
+    for (size_t i = 0; i < checkpoint.effects.size(); ++i)
+    {
+        const DemoCheckpoint::Effect& effect = checkpoint.effects[i];
+        if (effect.owner)
+            continue;
+        const float age = effect.age * dt;
+        bool met = false;
+        for (size_t k = 0; !effect.alone && !met && k < restored; ++k)
+        {
+            world::IObject* const object = s_demoSeekBundles[k].object.get();
+            if (!object || s_demoSeekBundles[k].startTick != checkpoint.tick
+                || object->getTemplate()->getId() != effect.templateId)
+                continue;
+            const Vec3& at = object->getAbsolutePosition();
+            const float x = at.x - effect.transform.m[12], y = at.y - effect.transform.m[13],
+                        z = at.z - effect.transform.m[14];
+            if (x * x + y * y + z * z > 25.0f)
+                continue;
+            s_demoSeekBundles[k].lightClockIn -= age;
+            s_demoSeekBundles[k].startTick -= effect.age;
+            met = true;
+        }
+        if (met)
+        {
+            ++found;
+            continue;
+        }
+        world::IObjectTemplate* const effectTemplate =
+            world::objectTemplateManager->getTemplate(effect.templateId);
+        world::IObject* const object = effectTemplate ? effectTemplate->createObject() : 0;
+        if (!object)
+            continue;
+        object->setAbsoluteTransformation(effect.transform);
+        object->init();
+        object->handleMessage(static_cast<world::TemplateMessage>(0), 0, false);
+        world::EffectBundle* const bundle = static_cast<world::EffectBundle*>(object);
+        std::vector<geom::IParticleSystemInstance*> outliving;
+        float lived = 0.0f;
+        bool there = true;
+        // one about to end in the restore's full steps ends here, where its particles are not lost
+        while (there && (lived < age || (bundle->demoSeekSecondsLeft() > 0.0f
+                                         && bundle->demoSeekSecondsLeft() <= demoRestoreSteps * dt)))
+        {
+            lived += dt;
+            there = bundle->stepForDemoSeek(dt, lived, outliving);
+        }
+        if (there)
+        {
+            s_demoSeekAgeIn = lived;                                // it and its child effects
+            takeNewDemoSeekBundles();
+            s_demoSeekAgeIn = 0.0;
+        }
+        else
+        {
+            s_demoSeekNewBundles.clear();
+            world::objectManager->destroyObjects();
+            for (size_t k = 0; k < outliving.size(); ++k)
+                addDemoSeekDetached(outliving[k], age - lived);
+        }
+        ++started;
+    }
+    std::fprintf(stderr, "[CHECKPOINT]   effects: %u in the world started again and %u found, %u on objects, "
+                 "%u of them not there yet\n", started, found, static_cast<unsigned int>(onOwners),
+                 static_cast<unsigned int>(s_demoSeekOwnedAges.size()));
+    std::fflush(stderr);
 }
 
 // The OPENBF2_SEEK_TEST driver. Each step starts once the previous seek has ended: a positive value
@@ -703,26 +1228,57 @@ bool GameClient::update(int steps, float dt)
         {
             // Count each simulated frame through the shared engine field.
             ++bf2Engine->dword54;
+            // [CHOSEN, not recovered] the effects a seek's light steps carry along, from before the
+            // first light step's receive, which may start some (DemoSeekBundle)
+            if (seeking && m_demoRecorder->playbackTickSynced
+                && m_demoRecorder->seekTargetTick - WorldPref::getTickCount() > demoSeekSettleTicks)
+                beginDemoSeekEffects();
             if (demoPlaying)
                 receive(dt);
             // [CHOSEN, not recovered] A seek far from its target takes the light step - except in the
             // ticks before a demo checkpoint is due, which take the full step so the objects the
             // checkpoint reads (vehicles, destroyables, cameras) are current.
-            if (seeking && m_demoRecorder->playbackTickSynced
-                && m_demoRecorder->seekTargetTick - WorldPref::getTickCount() > demoSeekSettleTicks
-                && !demoCheckpointDueSoon() && s_demoRestoreFullSteps <= 0)
+            const int tickBefore = WorldPref::getTickCount();
+            bool lightStep = seeking && m_demoRecorder->playbackTickSynced
+                && m_demoRecorder->seekTargetTick - tickBefore > demoSeekSettleTicks
+                && !demoCheckpointDueSoon() && s_demoRestoreFullSteps <= 0;
+            // [CHOSEN, not recovered] nor while a shot the demo does not carry is in the air
+            bool shotFired = false;
+            if (lightStep && DemoShotEffects::get().needsFullStep(dt, shotFired))
+            {
+                lightStep = false;
+                if (shotFired)
+                    predictRemoteObjects(dt);               // the gun's aim: every fourth light step only
+            }
+            if (lightStep)
             {
                 stepWorldForSeek(dt);
+                DemoShotEffects::get().stepped(tickBefore, false);
+                stepDemoSeekEffects(dt);                                        // [CHOSEN]
                 captureDemoCheckpointIfDue();                                   // [CHOSEN]
+                ++s_demoSeekLightSteps;
                 continue;
             }
+            // [CHOSEN, not recovered] the seek's full steps begin: the light steps' effects catch up
+            if (s_demoSeekTracking && (!seeking
+                || m_demoRecorder->seekTargetTick - WorldPref::getTickCount() <= demoSeekSettleTicks))
+                endDemoSeekEffects(true);
             if (s_demoRestoreFullSteps > 0)                                   // [CHOSEN]
                 --s_demoRestoreFullSteps;
             world::responsePhysicsManager->resetCachedCollisionObjects();   // +0x28
             stepWorld(dt);
             world::responsePhysicsManager->startFrame();                    // +0x2C
+            if (seeking)
+            {
+                updateParticlesForSeek(dt);                                     // [CHOSEN]
+                ++s_demoSeekFullSteps;
+            }
             if (demoPlaying)
+            {
+                DemoShotEffects::get().stepped(tickBefore, true);               // [CHOSEN]
+                demoSeekFullStepDone();                                         // [CHOSEN]
                 captureDemoCheckpointIfDue();                                   // [CHOSEN]
+            }
             if (i == steps - 1)
             {
                 // The shipped body tests playback again here instead of reading demoPlaying.
@@ -751,6 +1307,16 @@ bool GameClient::update(int steps, float dt)
                 || m_demoRecorder->endOfStream))
         {
             m_demoRecorder->seekTargetTick = -1;
+            endDemoSeekEffects(true);                    // [CHOSEN] a seek that ended in light steps
+            if (s_demoSeekStartWall >= 0.0)                                     // [CHOSEN]
+            {
+                std::fprintf(stderr, "[DEMO] seek to tick %d done: %.0f ms, %d light and %d full steps\n",
+                             WorldPref::getTickCount(),
+                             (g_system->getWallClockTime() - s_demoSeekStartWall) * 1000.0,
+                             s_demoSeekLightSteps, s_demoSeekFullSteps);
+                std::fflush(stderr);
+                s_demoSeekStartWall = -1.0;
+            }
             if (s_demoSeekPointerSaved)                                         // [CHOSEN]
             {
                 s_demoSeekPointerSaved = false;
@@ -1051,6 +1617,14 @@ void GameClient::stepWorldForSeek(float dt)
 
     eventManager->processEvents(dt);
     gameLogic->update(dt);
+    // [CHOSEN, not recovered] The presses stepWorld reads and clears: kept through the light steps, a
+    // shot or a reload of minutes ago would happen again on the first full step.
+    const std::list<world::IPlayer*>& players = world::playerManager->getPlayersSortedByScore();
+    for (std::list<world::IPlayer*>::const_iterator it = players.begin(); it != players.end(); ++it)
+    {
+        (*it)->getAndResetReloadState();
+        static_cast<Player*>(*it)->clearRemoteFireLatch();
+    }
     ++m_frameCount;
     memory::nextPhysicFrame();
 }
@@ -2472,6 +3046,8 @@ void GameClient::restartDemo()
 {
     if (!m_demoRecorder || !m_demoRecorder->isOpenForPlayback())
         return;
+    endDemoSeekEffects(false);                           // [CHOSEN]
+    DemoShotEffects::get().worldReset();                 // [CHOSEN]
     gameLogic->reset();
     destroyAllPlayers();
     g_bfSound->engine()->stopAllSamples();
@@ -2564,20 +3140,25 @@ void GameClient::seekDemo(float seconds)
     if (target > recorder->progressLastTick)
         target = recorder->progressLastTick;
 
-    // [CHOSEN, not recovered] A forward seek also restarts from a checkpoint when one lies far
-    // enough ahead: a restore costs about 150 ms where simulating costs about 0.25 ms a tick, so a
-    // checkpoint more than 900 ticks (30 s) ahead of the world tick is worth restoring.
-    const DemoCheckpoint* const ahead = DemoCheckpointStore::get().enabled()
-        ? DemoCheckpointStore::get().findAtOrBefore(target - demoSeekSettleTicks) : 0;
+    // [CHOSEN, not recovered] A forward seek also restarts from a checkpoint when the one it would
+    // restore (demoSeekStartCheckpoint) lies far enough ahead of the world tick to save more light
+    // steps than the restore costs (demoSeekRestoreSavesTicks).
+    const DemoCheckpoint* const ahead = demoSeekStartCheckpoint(target);
     const int tickNow = WorldPref::getTickCount();
     const bool checkpointAhead = ahead && recorder->playbackTickSynced
-        && ahead->tick > tickNow + 900;
+        && ahead->tick > tickNow + demoSeekRestoreSavesTicks;
     if (!recorder->playbackTickSynced || target < WorldPref::getTickCount() || recorder->endOfStream
         || checkpointAhead)
     {
         if (!s_demoSeekRewindPending)
             s_demoSeekRewindWaits = true;
         s_demoSeekRewindPending = true;
+    }
+    if (s_demoSeekStartWall < 0.0)                                             // [CHOSEN]
+    {
+        s_demoSeekStartWall = g_system->getWallClockTime();
+        s_demoSeekLightSteps = 0;
+        s_demoSeekFullSteps = 0;
     }
     recorder->seekTargetTick = target;
     // A paused demo (simulation rate 0) never reaches update, so the seek runs at the normal rate
@@ -2594,6 +3175,8 @@ void GameClient::seekDemo(float seconds)
 bool GameClient::rewindDemoForSeek()
 {
     DemoRecorder* const recorder = m_demoRecorder;
+    endDemoSeekEffects(false);                           // [CHOSEN]
+    DemoShotEffects::get().worldReset();                 // [CHOSEN]
     if (recorder->demoSpectatorCamera)
         recorder->demoSpectatorCamera->saveViewForSeek();
     DemoTimeline::get().worldReset();                    // [CHOSEN, not recovered] new objects
@@ -2610,10 +3193,26 @@ bool GameClient::rewindDemoForSeek()
     if (recorder->rewindPlayback())
         return true;
     recorder->seekTargetTick = -1;
+    s_demoSeekStartWall = -1.0;                          // [CHOSEN] the seek is dropped
     return false;
 }
-// [CHOSEN, not recovered] The rewind half of a seek with demo checkpoints: restore the nearest
-// checkpoint at or before the point where the settling steps begin, else rewind to the start.
+// [CHOSEN, not recovered] The checkpoint a seek to target restores: the nearest one that leaves room for
+// the restore's own full steps and the seek's, if it has the effects that played then; else the nearest
+// demoSeekEffectTicks before the full ones. Null when checkpoints are off or none is that early; the
+// seek then rewinds to the start.
+const DemoCheckpoint* GameClient::demoSeekStartCheckpoint(int target) const
+{
+    const DemoCheckpointStore& store = DemoCheckpointStore::get();
+    if (!store.enabled())
+        return 0;
+    const DemoCheckpoint* const nearest =
+        store.findAtOrBefore(target - demoSeekSettleTicks - demoRestoreSteps);
+    if (nearest && nearest->effectsKnown)
+        return nearest;
+    return store.findAtOrBefore(target - demoSeekSettleTicks - demoSeekEffectTicks);
+}
+// [CHOSEN, not recovered] The rewind half of a seek with demo checkpoints: restore the checkpoint
+// demoSeekStartCheckpoint picks, else rewind to the start.
 bool GameClient::rewindOrRestoreForSeek()
 {
     s_demoSeekPointerSaved = demoHudPointerRaw(&s_demoSeekPointer[0], &s_demoSeekPointer[1]);
@@ -2625,19 +3224,14 @@ bool GameClient::rewindOrRestoreForSeek()
 
 bool GameClient::rewindOrRestoreForSeekInner()
 {
-    DemoCheckpointStore& store = DemoCheckpointStore::get();
-    if (store.enabled())
+    const DemoCheckpoint* const checkpoint = demoSeekStartCheckpoint(m_demoRecorder->seekTargetTick);
+    if (checkpoint)
     {
-        const DemoCheckpoint* const checkpoint =
-            store.findAtOrBefore(m_demoRecorder->seekTargetTick - demoSeekSettleTicks);
-        if (checkpoint)
-        {
-            if (restoreDemoCheckpointForSeek(*checkpoint))
-                return true;
-            std::fprintf(stderr, "[CHECKPOINT] restore of tick %d failed; rewinding to the start\n",
-                         checkpoint->tick);
-            std::fflush(stderr);
-        }
+        if (restoreDemoCheckpointForSeek(*checkpoint))
+            return true;
+        std::fprintf(stderr, "[CHECKPOINT] restore of tick %d failed; rewinding to the start\n",
+                     checkpoint->tick);
+        std::fflush(stderr);
     }
     return rewindDemoForSeek();
 }
@@ -2650,6 +3244,8 @@ bool GameClient::restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint)
 {
     DemoRecorder* const recorder = m_demoRecorder;
     const double start = g_system->getWallClockTime();
+    endDemoSeekEffects(false);                           // [CHOSEN]
+    DemoShotEffects::get().worldReset();                 // [CHOSEN]
     if (recorder->demoSpectatorCamera)
         recorder->demoSpectatorCamera->saveViewForSeek();
     DemoTimeline::get().worldReset();
@@ -2691,6 +3287,7 @@ bool GameClient::restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint)
     const unsigned int ghosts = applyDemoCheckpointGhosts(checkpoint, ghostsFailed);
     const unsigned int bodies = restartDemoCheckpointDeaths(checkpoint);
     const unsigned int teams = restoreDemoCheckpointTeams(checkpoint);
+    const unsigned int projectiles = restoreDemoCheckpointProjectiles(checkpoint);
     clearDetachedParticles();                            // [CHOSEN] the reset's and the removed objects'
     m_connection->m_gameEventManager->m_nextRecvBlockIndex = checkpoint.nextRecvBlockIndex;
 
@@ -2698,14 +3295,15 @@ bool GameClient::restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint)
     if (!recorder->restoreStreamPosition(checkpoint.stream))
         return false;
     WorldPref::resetTickCount(static_cast<unsigned int>(checkpoint.tick));
-    s_demoRestoreFullSteps = 30;
+    s_demoRestoreFullSteps = demoRestoreSteps;
+    restoreDemoCheckpointEffects(checkpoint);            // [CHOSEN]
     const double end = g_system->getWallClockTime();
 
     std::fprintf(stderr, "[CHECKPOINT] restored tick %d: %u setup frames, %u/%u events (%u failed), "
-                 "%u objects removed, %u/%u ghosts (%u failed), %u bodies fall again, %u teams set, stream %.0f ms, "
+                 "%u objects removed, %u/%u ghosts (%u failed), %u bodies fall again, %u teams set, %u projectiles launched, stream %.0f ms, "
                  "total %.0f ms\n",
                  checkpoint.tick, setupFrames, events, checkpoint.eventCount, eventsFailed, removed, ghosts,
-                 static_cast<unsigned int>(checkpoint.ghosts.size()), ghostsFailed, bodies, teams,
+                 static_cast<unsigned int>(checkpoint.ghosts.size()), ghostsFailed, bodies, teams, projectiles,
                  (end - skipStart) * 1000.0, (end - start) * 1000.0);
     std::fflush(stderr);
     return true;
@@ -2758,10 +3356,13 @@ void GameClient::captureDemoCheckpointIfDue()
         }
         return;
     }
+    if (DemoShotEffects::get().noting() && s_demoSeekTracking)
+        keepDemoCheckpointEffects(checkpoint);
     store.add(checkpoint);
-    std::fprintf(stderr, "[CHECKPOINT] captured tick %d: %u events (%u bytes), %u ghosts (%u bytes, "
+    std::fprintf(stderr, "[CHECKPOINT] captured tick %d: %u events (%u bytes), %u effects, %u ghosts (%u bytes, "
                  "%u skipped), stream byte %llu, %.1f ms\n", tick, checkpoint.eventCount,
                  static_cast<unsigned int>(checkpoint.events.size()),
+                 static_cast<unsigned int>(checkpoint.effects.size()),
                  static_cast<unsigned int>(checkpoint.ghosts.size()),
                  static_cast<unsigned int>(checkpoint.ghostData.size()), checkpoint.skippedGhosts,
                  checkpoint.stream.bytes, (g_system->getWallClockTime() - start) * 1000.0);
@@ -2785,17 +3386,22 @@ void GameClient::updateDemoTimelinePrepass()
         int total = 0;
         if (!recorder->playbackTickSynced || !getDemoPlaybackPosition(&elapsed, &total))
             return;
+        DemoShotEffects::get().clear();
         if (!*g_demoTimelinePrepass || total <= 2 * demoTimelinePrepassEndMargin)
         {
             timeline.setPrepass(DemoTimeline::Prepass_Done);
             return;
         }
         timeline.setPrepass(DemoTimeline::Prepass_ToEnd);
+        DemoShotEffects::get().startNoting();
+        s_demoEffectNotes.clear();
         seekDemo(static_cast<float>(total - demoTimelinePrepassEndMargin) / 30.0f);
         return;
     }
     case DemoTimeline::Prepass_ToEnd:
         timeline.setPrepass(DemoTimeline::Prepass_ToStart);
+        DemoShotEffects::get().stopNoting();
+        s_demoEffectNotes.clear();
         seekDemo(0.0f);
         return;
     default:

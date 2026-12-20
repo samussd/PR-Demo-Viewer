@@ -31,6 +31,7 @@ namespace dice { namespace hfe {
 extern ClassManager* classManager;
 namespace world {
 bool g_effectsDisabled = false;
+std::vector<WeakPtr<IObject> >* g_demoSeekNewBundles = 0;      // [CHOSEN, not recovered]
 extern IBase* heightmapCluster;
 
 bool EffectBundleTemplate::physicsUsed() const
@@ -237,6 +238,8 @@ void EffectBundle::init()
         m_startOnNextUpdate = true;
     }
     else m_startOnNextUpdate = false;
+    if (g_demoSeekNewBundles)                                        // [CHOSEN, not recovered]
+        g_demoSeekNewBundles->push_back(getWeakPtr());
 }
 void EffectBundle::addNumEmittersPlaying()
 {
@@ -395,6 +398,137 @@ void EffectBundle::togglePause()
     m_paused = !m_paused;
     for (std::vector<geom::IParticleSystemInstance*>::iterator i = m_instances.begin(); i != m_instances.end(); ++i)
         (*i)->setPaused(m_paused);
+}
+// [CHOSEN, not recovered] Demo seeks. A light step updates no object, so without this a bundle the
+// stream started then - a vehicle's death, a networked round's detonation, its smoke - kept its whole
+// lifetime until the seek's last full steps, and every effect of the skipped minutes played at the
+// destination. This is handleUpdate's start and lifetime, as it would run on that step. An expired
+// bundle's particles are cleared first, so its systems go with it instead of playing on alone -
+// unless they would play on past the seek's full steps (the smoke of a mortar round or of a
+// vehicle's launchers: half a second of effect, two minutes of particles). Those are aged by the
+// bundle's life, so they have the particles they had when it ended, and let go as it ends.
+// A bundle on an owner (a smoke grenade's smoke, a wreck's fire) lives as long as its owner wants:
+// false, the seek then only starts it (startForDemoSeek) and ages its particles (advanceForDemoSeek).
+void EffectBundle::startForDemoSeek()
+{
+    if (m_startOnNextUpdate && !isObjectDestroyed())
+    {
+        handleMessage(static_cast<TemplateMessage>(0), 0, false);
+        m_startOnNextUpdate = false;
+    }
+}
+bool EffectBundle::stepForDemoSeek(float deltaTime, float lived,
+                                   std::vector<geom::IParticleSystemInstance*>& outliving)
+{
+    if (isObjectDestroyed() || getParent() || getObjectCacheID())
+        return false;
+    startForDemoSeek();
+    if (m_timeToLive > 0) m_timeToLive -= deltaTime;
+    if (m_timeToLive != -1.0f && m_timeToLive < 0)
+    {
+        const bool outlives = demoEffectParticleSeconds(
+            const_cast<IObjectTemplate*>(L::objectTemplate(this))) > g_demoSeekSettleSeconds;
+        if (outlives)
+            ageOutlivingForDemoSeek(lived, outliving);
+        else
+            for (std::vector<geom::IParticleSystemInstance*>::iterator i = m_instances.begin(); i != m_instances.end(); ++i)
+                (*i)->reserved02();                                     // clear particles
+        if (m_startSound) m_startSound->stop();
+        stopEffects();
+        destroy(true);
+        return false;
+    }
+    return true;
+}
+// Its own systems and its child effects': most of the mod's smokes are a child of the effect that ends.
+void EffectBundle::ageOutlivingForDemoSeek(float lived, std::vector<geom::IParticleSystemInstance*>& outliving)
+{
+    advanceForDemoSeek(lived);
+    for (std::vector<geom::IParticleSystemInstance*>::iterator i = m_instances.begin(); i != m_instances.end(); ++i)
+        if ((*i)->reserved39() > 0)
+            outliving.push_back(*i);
+    for (IObject* child = getChild(); child; child = child->getSibling())
+        if (L::objectTemplate(child)->getClassID() == CID_EffectBundleTemplate)
+            static_cast<EffectBundle*>(child)->ageOutlivingForDemoSeek(lived, outliving);
+}
+// Ages each particle system as its updates over the time would: the steps the manager takes for
+// prewarm (1/30 s) in the last second, 0.2 s steps over the half minute before it (longer than the
+// particles of any effect that plays on live), and 1 s steps before that, whose particles are gone by
+// the end - they only move the system's own clock, which ends a timed emission. Two minutes at most: the longest
+// timed effect of the mod; an effect that plays on for good looks the same after that.
+void EffectBundle::advanceForDemoSeek(float seconds)
+{
+    const float fineSpan = 1.0f, mediumSpan = 30.0f, longest = 120.0f;
+    if (seconds > longest)
+        seconds = longest;
+    for (std::vector<geom::IParticleSystemInstance*>::iterator i = m_instances.begin(); i != m_instances.end(); ++i)
+    {
+        geom::IParticleSystemInstance* const system = *i;
+        // byte +5: a system held by another emitter's particle, which updates it (psmUpdateBucket)
+        if (!system || reinterpret_cast<const unsigned char*>(system)[5]
+            || (!system->reserved05() && system->reserved39() <= 0))
+            continue;
+        float left = seconds;
+        while (left > mediumSpan)
+        {
+            const float step = left - mediumSpan < 1.0f ? left - mediumSpan : 1.0f;
+            system->reserved41(step);
+            left -= step;
+        }
+        while (left > fineSpan)
+        {
+            const float step = left - fineSpan < 0.2f ? left - fineSpan : 0.2f;
+            system->reserved41(step);
+            left -= step;
+        }
+        while (left > 0.0001f)
+        {
+            const float step = left < 1.0f / 30.0f ? left : 1.0f / 30.0f;
+            system->reserved41(step);
+            left -= step;
+        }
+    }
+}
+const float g_demoSeekSettleSeconds = 25.0f;
+float demoEffectParticleSeconds(IObjectTemplate* effect, int depth)
+{
+    if (!effect || depth > 8)
+        return 0.0f;
+    const unsigned int cid = effect->getClassID();
+    if (cid == CID_SpriteParticleSystemTemplate || cid == CID_MeshParticleSystemTemplate ||
+        cid == CID_TrailSystemTemplate || cid == CID_ParticleSystemEmitterTemplate ||
+        cid == CID_NonScreenAlignedParticleSystemTemplate)
+    {
+        ParticleSystemTemplateBase* const system = static_cast<ParticleSystemTemplateBase*>(effect);
+        return system->getTimeToLive() + system->getRandomTimeToLive();
+    }
+    if (cid != CID_EffectBundleTemplate)
+        return 0.0f;
+    const EffectBundleTemplate* const bundle = static_cast<const EffectBundleTemplate*>(effect);
+    float longest = 0.0f;
+    for (int i = 0; i < bundle->getNoTemplates(); ++i)
+    {
+        const float seconds = demoEffectParticleSeconds(
+            objectTemplateManager->getTemplate(bundle->getTemplate(i)), depth + 1);
+        if (seconds > longest)
+            longest = seconds;
+    }
+    return longest;
+}
+void advanceDetachedParticlesForDemoSeek(geom::IParticleSystemInstance* system, float seconds)
+{
+    const float longest = 120.0f;                       // as advanceForDemoSeek
+    if (seconds > longest)
+        seconds = longest;
+    float done = 0.0f;
+    while (seconds - done > 0.0001f && system->reserved39() > 0)
+    {
+        float step = done < 3.0f ? 1.0f / 30.0f : done < 10.0f ? 0.1f : 0.2f;
+        if (step > seconds - done)
+            step = seconds - done;
+        system->reserved41(step);
+        done += step;
+    }
 }
 #endif // !DEDICATED
 // Also present in dedicated PE 5F9470..5F95B0 / 5F9710 and ELF 81FA310..81FA4A0 /

@@ -164,6 +164,7 @@ public:
     // a checkpoint is taken once per interval of world ticks during playback and seeks.
     bool rewindOrRestoreForSeek();
     bool rewindOrRestoreForSeekInner();
+    const DemoCheckpoint* demoSeekStartCheckpoint(int target) const;   // [CHOSEN, not recovered]
     bool restoreDemoCheckpointForSeek(const DemoCheckpoint& checkpoint);
     void captureDemoCheckpointIfDue();
     bool demoCheckpointDueSoon() const;

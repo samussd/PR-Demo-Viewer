@@ -284,6 +284,8 @@ void DefaultDetonationComp::playDetonationEffect(IObjectTemplate* effect, Vec3 p
             normaliseIfNeeded(forward);
             frame.m[8] = forward.x; frame.m[9] = forward.y; frame.m[10] = forward.z;
             object->setAbsoluteTransformation(frame);
+            if (g_demoShotListener)                                  // [CHOSEN, not recovered]
+                g_demoShotListener->projectileEffect(m_initObject, effect, frame);
             object->init();
             object->handleMessage(static_cast<TemplateMessage>(0), 0, false);
             // Both class queries survive in the client body; player/material arguments are dead.

@@ -181,7 +181,10 @@ time stay in the middle. The bar is built for the window the HUD is first drawn 
   the same. A row of an open list has
   its box beside it.
 
-Seeking uses checkpoints taken every minute, so a jump costs at most a minute of replay.
+Seeking uses checkpoints taken every minute. A jump starts at the last one at least 26 s before its target
+and plays from there without drawing, the last 25 s in full. A checkpoint also has the effects that were
+playing and how old they were, so the smoke, fires and explosions at the target are the ones normal playback
+shows. A jump takes about 0.6 s.
 
 ## Language
 
@@ -360,6 +363,19 @@ Found while playing demos of mod content:
   alone until they die, and smoke lives for tens of seconds, so the smoke of later in the demo hung in
   the air after a seek back. Each world reset of a demo (restart, rewind, checkpoint) now clears the
   particles no effect holds any more.
+- **Effects after a long seek:** the steps a seek skips through updated no effect, so the explosions of the
+  skipped time all played at the target and their smoke stayed. Those steps now run each effect's
+  lifetime and, at the end, age its particles by the time that passed; the last 25 s before the target
+  run in full, with the particles updated on every tick.
+  Smoke that goes on alone after its effect has ended is aged and kept in the same way.
+- **Shots the demo does not carry:** most rounds exist only where the client fires them, so a seek that
+  skips the shot has no round and no smoke from it. The timeline pass notes where and when such a round ends,
+  when what it leaves lasts over 25 s, and a seek past that moment starts the effect there
+  (`DemoShotEffects`). Shorter ones need no note: the last 25 s before the target fire them again.
+- **Smoke and thrown rounds after a checkpoint:** a checkpoint brought back what the server sends to a
+  player who joins, which leaves out the effects that are playing and that a grenade or a mine was already
+  launched: a smoke grenade on the ground came back without its smoke. A checkpoint now keeps both. The
+  restore launches those rounds again with the life they had left, and starts each effect at its age.
 - **HUD in a widescreen window:** the HUD keeps its proportions. Retail draws its 800x600 over
   the whole window, so a widescreen window stretched every part of it sideways (the commo rose
   and the minimap became ovals). The HUD is now 600 high and as wide as the window's aspect

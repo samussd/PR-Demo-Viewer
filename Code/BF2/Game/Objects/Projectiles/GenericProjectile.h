@@ -29,6 +29,19 @@ class IPlayer;
 class ICameraObject;
 enum TargetType : int;
 
+// [CHOSEN, not recovered] Told of the projectiles the world launches and of the effects they end with,
+// while a demo's timeline pass notes some of them (DemoShotEffects); null otherwise.
+class IDemoShotListener
+{
+public:
+    virtual void projectileLaunched(IObject* projectile) = 0;
+    virtual void projectileEffect(IObject* projectile, IObjectTemplate* effect, const Mat4& transform) = 0;
+
+protected:
+    ~IDemoShotListener() {}
+};
+extern IDemoShotListener* g_demoShotListener;
+
 // The shared launch/update face at the start of every projectile-component sub-interface.
 // Both shipped ports place these three slots immediately after the IBase quartet; the component
 // destructor follows (one MSVC slot, the Itanium D1/D0 pair), and the concrete
@@ -215,6 +228,11 @@ public:
     virtual ~GenericProjectile();
 
     // the quartet, its OWN refcount at +0x148
+    // [CHOSEN, not recovered] For the demo checkpoints: the ticks since the launch, -1 before it and
+    // once the projectile is over; and the same launch made again, that many ticks ago.
+    int  demoTicksSinceLaunch() const;
+    void demoLaunchAgain(int ticks);
+
     virtual void  addRef();
     virtual int   getRef();
     virtual int   release();
