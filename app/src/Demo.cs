@@ -19,17 +19,18 @@ namespace PRDemoViewer
         public string FileName => System.IO.Path.GetFileName(Path);
 
         // "1.9.0.1" out of "[PR v1.9.0.1] ...", or null.
-        public string Version
-        {
-            get
-            {
-                Match m = Regex.Match(Server, @"\[PR v([0-9.]+)\]");
-                return m.Success ? m.Groups[1].Value : null;
-            }
-        }
+        public string Version => VersionIn(Server);
 
         // The server's name without PR's version tag.
-        public string ServerShort => Regex.Replace(Server, @"^\s*\[PR v[0-9.]+\]\s*", "").Trim();
+        public string ServerShort => WithoutVersion(Server);
+
+        public static string VersionIn(string server)
+        {
+            Match m = Regex.Match(server ?? "", @"\[PR v([0-9.]+)\]");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        public static string WithoutVersion(string server) => Regex.Replace(server ?? "", @"^\s*\[PR v[0-9.]+\]\s*", "").Trim();
 
         // Null when the file cannot be read as a demo.
         public static Demo Read(string path)

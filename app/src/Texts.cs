@@ -331,5 +331,96 @@ namespace PRDemoViewer
         public static string MouseButton => T("mouse button", "botão do mouse", "botón del ratón", "кнопка мыши");
         public static string WheelUp => T("mouse wheel up", "roda do mouse para cima", "rueda del ratón arriba", "колёсико мыши вверх");
         public static string WheelDown => T("mouse wheel down", "roda do mouse para baixo", "rueda del ratón abajo", "колёсико мыши вниз");
+        // Russian counts: 1 трансляция, 2 трансляции, 5 трансляций.
+        static string Ru(long n, string one, string few, string many)
+        {
+            long d = n % 10, h = n % 100;
+            return n + " " + (d == 1 && h != 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
+        }
+
+        // Live rounds: the tab Live, and the right panel when a round there is selected.
+        public static string LiveTab => T("Live", "Ao vivo", "En vivo", "Прямой эфир");
+        public static string LiveAddress => T("Address", "Endereço", "Dirección", "Адрес");
+        public static string LiveConnect => T("Connect", "Conectar", "Conectar", "Подключиться");
+        public static string LiveHistory => T("Addresses used before", "Endereços usados antes", "Direcciones usadas antes", "Использованные адреса");
+        public static string LiveHint => T(
+            "Type the address the server announced (for example live.example.com or 1.2.3.4:8095) and connect.",
+            "Digite o endereço que o servidor divulgou (por exemplo live.exemplo.com ou 1.2.3.4:8095) e conecte.",
+            "Escribe la dirección que anunció el servidor (por ejemplo live.ejemplo.com o 1.2.3.4:8095) y conéctate.",
+            "Введите адрес, который сообщил сервер (например, live.example.com или 1.2.3.4:8095), и подключитесь.");
+        public static string LiveBadAddress => T(
+            "That is not an address. Type a name such as live.example.com, or an IP and port such as 1.2.3.4:8095.",
+            "Isso não é um endereço. Digite um nome como live.exemplo.com, ou IP e porta como 1.2.3.4:8095.",
+            "Eso no es una dirección. Escribe un nombre como live.ejemplo.com, o IP y puerto como 1.2.3.4:8095.",
+            "Это не адрес. Введите имя, например live.example.com, или IP и порт, например 1.2.3.4:8095.");
+        public static string LiveConnecting(string address) => T(
+            "Connecting to " + address + "...", "Conectando a " + address + "...", "Conectando a " + address + "...", "Подключение к " + address + "...");
+        public static string LiveCannotConnect(string address) => T(
+            "Could not connect to " + address + ".", "Não foi possível conectar a " + address + ".",
+            "No se pudo conectar a " + address + ".", "Не удалось подключиться к " + address + ".");
+        public static string LiveTryAgain => T("Try again", "Tentar de novo", "Reintentar", "Повторить");
+        public static string LiveNone => T("No broadcasts at this address right now.", "Nenhuma transmissão agora neste endereço.",
+            "No hay transmisiones ahora en esta dirección.", "Сейчас по этому адресу нет трансляций.");
+        public static string LiveConnected(int count) => T(
+            "Connected · " + count + (count == 1 ? " broadcast" : " broadcasts"),
+            "Conectado · " + count + (count == 1 ? " transmissão" : " transmissões"),
+            "Conectado · " + count + (count == 1 ? " transmisión" : " transmisiones"),
+            "Подключено · " + Ru(count, "трансляция", "трансляции", "трансляций"));
+        public static string LiveOnAir(long minutes) => T(
+            "● LIVE " + minutes + " min", "● AO VIVO " + minutes + " min", "● EN VIVO " + minutes + " min", "● В ЭФИРЕ " + minutes + " мин");
+        public static string LiveOver => T("Over", "Terminada", "Terminada", "Завершена");
+        public static string LiveStarted(string time) => T("started " + time, "início " + time, "inicio " + time, "начало " + time);
+        public static string LiveViewers(int count) => T(count + " watching", count + " assistindo", count + " viendo", "зрителей: " + count);
+        public static string LiveViewersOf(int count, int limit) => T(
+            count + " watching (limit " + limit + ")", count + " assistindo (limite " + limit + ")",
+            count + " viendo (límite " + limit + ")", "зрителей: " + count + " (лимит " + limit + ")");
+        public static string LiveNoDelay => T("no delay", "sem atraso", "sin retraso", "без задержки");
+        public static string LiveDelay(int seconds)
+        {
+            bool minutes = seconds >= 60 && seconds % 60 == 0;
+            string amount = minutes ? (seconds / 60).ToString() : seconds.ToString();
+            return T("delay " + amount + (minutes ? " min" : " s"), "atraso " + amount + (minutes ? " min" : " s"),
+                     "retraso " + amount + (minutes ? " min" : " s"), "задержка " + amount + (minutes ? " мин" : " с"));
+        }
+        public static string LiveFull(int count, int limit) => T(
+            "Full (" + count + "/" + limit + "), try again later", "Cheia (" + count + "/" + limit + "), tente mais tarde",
+            "Llena (" + count + "/" + limit + "), inténtalo más tarde", "Мест нет (" + count + "/" + limit + "), попробуйте позже");
+        public static string LiveOnAirFor(long minutes) => T(
+            "● Live for " + minutes + " min", "● Ao vivo há " + minutes + " min", "● En vivo desde hace " + minutes + " min", "● В эфире " + minutes + " мин");
+        public static string LiveCatchingUp(long received, long total) => T(
+            "Loading the start: " + received + " of " + total + " MB", "Carregando o início: " + received + " de " + total + " MB",
+            "Cargando el inicio: " + received + " de " + total + " MB", "Загрузка начала: " + received + " из " + total + " МБ");
+        public static string LiveReceiving(long megabytes) => T(
+            "● Loading live · " + megabytes + " MB", "● Carregando ao vivo · " + megabytes + " MB",
+            "● Cargando en vivo · " + megabytes + " MB", "● Загрузка трансляции · " + megabytes + " МБ");
+        public static string LiveRoundOver => T(
+            "Round over. The complete demo is in Demos.", "Rodada terminada. A demo completa está em \"Demos\".",
+            "Ronda terminada. La demo completa está en \"Demos\".", "Раунд завершён. Полное демо есть во вкладке Demos.");
+        public static string LiveFullRetrying => T(
+            "Full right now; trying again every few seconds...", "Cheia agora; tentando de novo a cada poucos segundos...",
+            "Llena ahora; reintentando cada pocos segundos...", "Сейчас мест нет; повторяем каждые несколько секунд...");
+        public static string LiveTooMany => T(
+            "Too many connections from this network; trying again...", "Conexões demais desta rede; tentando de novo...",
+            "Demasiadas conexiones desde esta red; reintentando...", "Слишком много подключений из этой сети; повторяем...");
+        public static string LiveLost => T(
+            "No connection to the relay; trying again...", "Sem conexão com o relay; tentando de novo...",
+            "Sin conexión con el relay; reintentando...", "Нет связи с ретранслятором; повторяем...");
+        public static string LiveGone => T(
+            "The relay no longer has this round.", "O relay não tem mais esta rodada.",
+            "El relay ya no tiene esta ronda.", "У ретранслятора больше нет этого раунда.");
+        public static string LiveOpenAgain => T("Open again", "Abrir de novo", "Abrir de nuevo", "Открыть заново");
+        public static string LiveOpenAgainTip => T(
+            "Reopens the viewer with everything received so far", "Reabre o visualizador com tudo o que chegou até agora",
+            "Vuelve a abrir el visor con todo lo recibido hasta ahora", "Заново открывает просмотр со всем, что уже получено");
+        public static string LiveStop => T("Stop receiving", "Parar de receber", "Dejar de recibir", "Остановить приём");
+        public static string LiveFollow => T("Follow the next round", "Seguir a próxima rodada", "Seguir la siguiente ronda", "Следить за следующим раундом");
+        public static string LiveFollowTip => T(
+            "When the map changes, the next round of the same server opens by itself",
+            "Quando o mapa troca, a rodada seguinte do mesmo servidor abre sozinha",
+            "Cuando cambia el mapa, la siguiente ronda del mismo servidor se abre sola",
+            "Когда сменится карта, следующий раунд того же сервера откроется сам");
+        public static string LiveReceivingTag => T("● loading", "● carregando", "● cargando", "● загрузка");
+        public static string LiveWaiting(int percent) => T(
+            "Loading... " + percent + "%", "Carregando... " + percent + "%", "Cargando... " + percent + "%", "Загрузка... " + percent + "%");
     }
 }

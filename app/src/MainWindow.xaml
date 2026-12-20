@@ -4,6 +4,44 @@
         Title="PR Demo Viewer" Width="1040" Height="714" MinWidth="920" MinHeight="714"
         WindowStartupLocation="CenterScreen" Background="{StaticResource Back}" Foreground="{StaticResource Text}"
         FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop">
+  <Window.Resources>
+    <Style x:Key="Row" TargetType="ListBoxItem">
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="4" Padding="8">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{StaticResource Panel}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{StaticResource Panel}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- The addresses used before, under the address field. -->
+    <Style x:Key="History" TargetType="ContextMenu">
+      <Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border Background="{StaticResource Back}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    CornerRadius="4" Margin="0,3,0,0" Padding="0,4" MinWidth="{TemplateBinding MinWidth}">
+              <ItemsPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
   <DockPanel>
   <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
     <Menu Background="Transparent" Foreground="{StaticResource Text}" FontSize="13">
@@ -41,10 +79,8 @@
     </Grid.ColumnDefinitions>
 
     <DockPanel Margin="20,18,16,16">
-      <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Foreground="{StaticResource Soft}" FontSize="12"
-                 TextWrapping="Wrap" Margin="2,12,0,0"/>
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <StackPanel x:Name="DemoButtons" DockPanel.Dock="Right" Orientation="Horizontal">
           <Button x:Name="RefreshButton" Style="{StaticResource Quiet}" Click="OnRefresh">
             <TextBlock Style="{StaticResource Symbol}" Text="&#xE72C;"/>
           </Button>
@@ -56,35 +92,24 @@
             </StackPanel>
           </Button>
         </StackPanel>
-        <TextBlock Text="Demos" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <RadioButton x:Name="DemosTab" Style="{StaticResource Tab}" Content="Demos" IsChecked="True" Checked="OnTab"/>
+          <RadioButton x:Name="LiveTab" Style="{StaticResource Tab}" Margin="24,0,0,0" Checked="OnTab">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="LiveTabText"/>
+              <TextBlock x:Name="LiveDot" Text=" &#x25CF;" Foreground="{StaticResource Live}" Visibility="Collapsed"/>
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
       </DockPanel>
+      <Grid>
+      <DockPanel x:Name="DemosPage">
+      <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Foreground="{StaticResource Soft}" FontSize="12"
+                 TextWrapping="Wrap" Margin="2,12,0,0"/>
       <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}"
                HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               ItemContainerStyle="{StaticResource Row}"
                SelectionChanged="OnSelect" MouseDoubleClick="OnListDoubleClick" KeyDown="OnListKey">
-        <ListBox.ItemContainerStyle>
-          <Style TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="0,0,0,4"/>
-            <Setter Property="Template">
-              <Setter.Value>
-                <ControlTemplate TargetType="ListBoxItem">
-                  <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                          CornerRadius="4" Padding="8">
-                    <ContentPresenter/>
-                  </Border>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="b" Property="Background" Value="{StaticResource Panel}"/>
-                    </Trigger>
-                    <Trigger Property="IsSelected" Value="True">
-                      <Setter TargetName="b" Property="Background" Value="{StaticResource Panel}"/>
-                      <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                    </Trigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-              </Setter.Value>
-            </Setter>
-          </Style>
-        </ListBox.ItemContainerStyle>
         <ListBox.ItemTemplate>
           <DataTemplate>
             <DockPanel>
@@ -101,6 +126,52 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+      </DockPanel>
+
+      <DockPanel x:Name="LivePage" Visibility="Collapsed">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <Button x:Name="ConnectButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="8,0,0,0" Click="OnConnect"/>
+          <Button x:Name="HistoryButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="6,0,0,0" Padding="9,7"
+                  Click="OnHistory">
+            <TextBlock Style="{StaticResource Symbol}" Text="&#xE70D;" FontSize="12"/>
+          </Button>
+          <TextBlock x:Name="AddressLabel" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <TextBox x:Name="Address" Style="{StaticResource Field}" KeyDown="OnAddressKey"/>
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="2,12,0,0">
+          <Button x:Name="RetryButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="10,4" Margin="8,0,0,0"
+                  FontSize="12" Visibility="Collapsed" Click="OnConnect"/>
+          <TextBlock x:Name="LiveStatus" Foreground="{StaticResource Soft}" FontSize="12" TextWrapping="Wrap"
+                     VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid>
+          <ListBox x:Name="LiveList" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}"
+                   HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                   ItemContainerStyle="{StaticResource Row}"
+                   SelectionChanged="OnSelect" MouseDoubleClick="OnListDoubleClick" KeyDown="OnListKey">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel>
+                  <Border Width="112" Height="63" Background="{StaticResource Line}">
+                    <Image Source="{Binding Picture}" Stretch="UniformToFill"/>
+                  </Border>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" Foreground="{Binding BadgeBrush}" FontSize="12"
+                             FontWeight="SemiBold" Margin="8,4,0,0"/>
+                  <StackPanel Margin="14,2,0,0">
+                    <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Line1}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Line2}" Foreground="{Binding Line2Brush}" FontSize="12" Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="LiveEmpty" Foreground="{StaticResource Soft}" TextWrapping="Wrap" TextAlignment="Center"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30,0,30,40" MaxWidth="420"/>
+        </Grid>
+      </DockPanel>
+      </Grid>
     </DockPanel>
 
     <Border Grid.Column="1" Background="{StaticResource Panel}">
@@ -117,8 +188,12 @@
             <TextBlock x:Name="ProfileNote" Foreground="{StaticResource Soft}" FontSize="12" TextWrapping="Wrap"
                        Margin="0,7,0,0"/>
           </StackPanel>
-          <Button x:Name="WatchButton" Style="{StaticResource Primary}" Margin="0,0,0,18" Click="OnWatch"/>
-          <DockPanel>
+          <Button x:Name="WatchButton" Style="{StaticResource Primary}" Click="OnWatch"/>
+          <StackPanel x:Name="LiveActions" Visibility="Collapsed">
+            <Button x:Name="StopButton" Style="{StaticResource Quiet}" Margin="0,8,0,0" Click="OnStopLive"/>
+            <CheckBox x:Name="FollowCheck" Style="{StaticResource Check}" Margin="0,12,0,0" Checked="OnFollow" Unchecked="OnFollow"/>
+          </StackPanel>
+          <DockPanel Margin="0,18,0,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,-7,0">
               <Button Style="{StaticResource Mark}" Tag="{StaticResource GitHubMark}" ToolTip="GitHub" Click="OnMark"
                       CommandParameter="https://github.com/samussd/PR-Demo-Viewer/releases/latest"

@@ -3399,11 +3399,26 @@ void GameClient::updateDemoTimelinePrepass()
         return;
     }
     case DemoTimeline::Prepass_ToEnd:
+    {
         timeline.setPrepass(DemoTimeline::Prepass_ToStart);
         DemoShotEffects::get().stopNoting();
         s_demoEffectNotes.clear();
-        seekDemo(0.0f);
+        // [CHOSEN, not recovered] OPENBF2_DEMO_START_BEFORE_END=<seconds>: play starts that long
+        // before the end instead of at the start, as for a round still being played (PR Demo
+        // Viewer's live rounds).
+        float start = 0.0f;
+        int elapsed = 0;
+        int total = 0;
+        if (const char* const before = std::getenv("OPENBF2_DEMO_START_BEFORE_END"))
+            if (getDemoPlaybackPosition(&elapsed, &total))
+            {
+                start = static_cast<float>(total) / 30.0f - static_cast<float>(std::atof(before));
+                if (start < 0.0f)
+                    start = 0.0f;
+            }
+        seekDemo(start);
         return;
+    }
     default:
         timeline.setPrepass(DemoTimeline::Prepass_Done);
         return;

@@ -30,9 +30,10 @@ namespace PRDemoViewer
         // Opens the demo with the graphics, sound and window of a PR profile, or full screen without one, and
         // the viewer's keys (keys: their file, written again for the names in the current language).
         // profileControls: the profile's controls too (mouse sensitivity, the game's own keys).
+        // startBeforeEnd: play starts that many seconds before the end (a round still on the air), or at the start when negative.
         // messages: what the game says, written to engine.log until it closes.
         public static Process Open(Demo demo, Installation pr, string data, Profile profile, string keys, bool profileControls,
-                                   Reports reports, out Task messages)
+                                   int startBeforeEnd, Reports reports, out Task messages)
         {
             if (!File.Exists(Engine)) throw new GameException(Texts.EngineMissing);
             if (Process.GetProcessesByName("BF2").Any() || Process.GetProcessesByName("PRBF2").Any())
@@ -73,6 +74,7 @@ namespace PRDemoViewer
             start.EnvironmentVariables["OPENBF2_LANGUAGE"] = Texts.Current.Code;      // the bar's texts
             start.EnvironmentVariables["OPENBF2_KEYS"] = keys;
             start.EnvironmentVariables["OPENBF2_PROFILE_CONTROLS"] = profileControls ? "1" : "0";
+            if (startBeforeEnd >= 0) start.EnvironmentVariables["OPENBF2_DEMO_START_BEFORE_END"] = startBeforeEnd.ToString();
             // Real pixels on a scaled screen, instead of a smaller picture stretched by Windows.
             start.EnvironmentVariables["__COMPAT_LAYER"] = "HighDpiAware";
             reports.Begin(demo, pr, size[0] + "x" + size[1] + (window == null ? ", the whole screen" : ", in a window"), profile != null, profileControls);

@@ -22,7 +22,21 @@ namespace PRDemoViewer
         public Demo Demo;
         public string Name { get; set; }
         public string When => Demo.Recorded.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + "   " +
-                              (Minutes == 0 ? "" : Minutes + " min   ") + (Demo.Size / 1048576.0).ToString("0") + " MB";
+                              (Receiving ? Texts.LiveReceivingTag
+                                         : (Minutes == 0 ? "" : Minutes + " min   ") + (Demo.Size / 1048576.0).ToString("0") + " MB");
+
+        // A live round still arriving (MainWindow.Live.cs).
+        bool receiving;
+        public bool Receiving
+        {
+            get { return receiving; }
+            set
+            {
+                if (receiving == value) return;
+                receiving = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(When)));
+            }
+        }
         public string Where => Demo.ServerShort;
 
         ImageSource picture;
@@ -75,6 +89,7 @@ namespace PRDemoViewer
             }
 
             pr = Installation.At(Setting("folder")) ?? Installation.Find();
+            StartLive();
             Fill();
             ShowTexts();
             if (file != null) Add(file);
@@ -102,6 +117,7 @@ namespace PRDemoViewer
             ProfileNote.Text = Texts.ProfileNote;
             ShowAuthor();
             DiscordButton.ToolTip = "Discord: " + DiscordName;
+            ShowLiveTexts();
             ShowUpdate();
             ShowStatus();
             ShowDetails();
@@ -259,7 +275,7 @@ namespace PRDemoViewer
             FillProfiles();
             string selected = (List.SelectedItem as Row)?.Demo.Path;
             rows.Clear();
-            foreach (Demo demo in Installation.DemoFolders().Where(Directory.Exists)
+            foreach (Demo demo in Installation.DemoFolders().Concat(LiveFolders()).Where(Directory.Exists)
                          .SelectMany(f => Directory.GetFiles(f, "*.bf2demo"))
                          .Select(Demo.Read).Where(d => d != null).OrderByDescending(d => d.Recorded))
                 rows.Add(NewRow(demo));
@@ -289,9 +305,9 @@ namespace PRDemoViewer
 
         Row NewRow(Demo demo)
         {
-            var row = new Row { Demo = demo, Name = pr == null ? demo.Map : pr.MapName(demo.Map) };
+            var row = new Row { Demo = demo, Name = pr == null ? demo.Map : pr.MapName(demo.Map), Receiving = IsReceiving(demo.Path) };
             if (pr != null) LoadThumbnail(row);
-            LoadDuration(row);
+            if (!row.Receiving) LoadDuration(row);       // it is not known before the end
             return row;
         }
 
@@ -303,15 +319,29 @@ namespace PRDemoViewer
             if (List.SelectedItem == row) WhenLabel.Text = row.When;
         }
 
-        async void LoadThumbnail(Row row)
+        async void LoadThumbnail(Row row) => row.Picture = await Thumbnail(row.Demo.Map);
+
+        async Task<ImageSource> Thumbnail(string map)
         {
             ImageSource picture;
-            if (!thumbnails.TryGetValue(row.Demo.Map, out picture))
+            if (!thumbnails.TryGetValue(map, out picture))
             {
-                string path = pr.MapPicture(row.Demo.Map);
-                picture = thumbnails[row.Demo.Map] = await Task.Run(() => MapPicture.Load(path, true));
+                string path = pr.MapPicture(map);
+                picture = thumbnails[map] = await Task.Run(() => MapPicture.Load(path, true));
             }
-            row.Picture = picture;
+            return picture;
+        }
+
+        // The large picture of the right panel; the last one is kept, as it is asked for again and again.
+        string largePath;
+        ImageSource largePicture;
+
+        async Task<ImageSource> LargePicture(string path)
+        {
+            if (path == largePath) return largePicture;
+            ImageSource picture = await Task.Run(() => MapPicture.Load(path, false));
+            largePath = path;
+            return largePicture = picture;
         }
 
         // Selects a demo from anywhere on the disk, adding it to the list when it is not there.
@@ -331,11 +361,19 @@ namespace PRDemoViewer
 
         void OnSelect(object sender, SelectionChangedEventArgs e) => ShowDetails();
 
-        async void ShowDetails()
+        void ShowDetails()
+        {
+            if (LiveShown) ShowLiveDetails();
+            else ShowDemoDetails();
+        }
+
+        async void ShowDemoDetails()
         {
             var row = List.SelectedItem as Row;
             Details.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
+            LiveActions.Visibility = Visibility.Collapsed;
             WarningLabel.Text = "";
+            WatchButton.ToolTip = null;
             WatchButton.Content = game == null ? Texts.Watch : Texts.Running;
             WatchButton.IsEnabled = row != null && pr != null && game == null && pr.HasMap(row.Demo.Map);
             if (row == null) { Picture.Source = null; return; }
@@ -350,9 +388,8 @@ namespace PRDemoViewer
             else if (demo.Version != null && pr.Version != null && demo.Version != pr.Version)
                 WarningLabel.Text = Texts.OtherVersion(demo.Version, pr.Version);
 
-            string path = pr.MapPicture(demo.Map);
-            ImageSource picture = await Task.Run(() => MapPicture.Load(path, false));
-            if (List.SelectedItem == row) Picture.Source = picture;
+            ImageSource picture = await LargePicture(pr.MapPicture(demo.Map));
+            if (!LiveShown && List.SelectedItem == row) Picture.Source = picture;
         }
 
         void OnRefresh(object sender, RoutedEventArgs e) => Fill();
@@ -412,7 +449,7 @@ namespace PRDemoViewer
 
         void OnListDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (ItemsControl.ContainerFromElement(List, (DependencyObject)e.OriginalSource) is ListBoxItem) Watch();
+            if (ItemsControl.ContainerFromElement((ItemsControl)sender, (DependencyObject)e.OriginalSource) is ListBoxItem) Watch();
         }
 
         void OnListKey(object sender, KeyEventArgs e)
@@ -422,14 +459,22 @@ namespace PRDemoViewer
 
         void OnWatch(object sender, RoutedEventArgs e) => Watch();
 
-        async void Watch()
+        void Watch()
         {
+            if (LiveShown) { WatchLive(); return; }
             var row = List.SelectedItem as Row;
             if (row == null || !WatchButton.IsEnabled) return;
+            if (row.Receiving) OpenReceived();         // a copy of what has arrived
+            else Watch(row.Demo, -1);
+        }
+
+        // startBeforeEnd: see Game.Open.
+        async void Watch(Demo demo, int startBeforeEnd)
+        {
             Task messages;
             try
             {
-                game = Game.Open(row.Demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls, reports, out messages);
+                game = Game.Open(demo, pr, data, (Profile)Profiles.SelectedItem, KeysFile, ProfileControls, startBeforeEnd, reports, out messages);
             }
             catch (GameException error)
             {
@@ -447,10 +492,12 @@ namespace PRDemoViewer
             Process running = game;
             int code = await Task.Run(() => { running.WaitForExit(); return running.ExitCode; });
             await Task.WhenAny(messages, Task.Delay(3000));         // its last words are still being written
+            if (reopening) code = 0;                                // closed by this app, not a crash
+            reopening = false;
             string report = await Task.Run(() => reports.End(code));
-            game = null;
+            if (game == running) game = null;
             ShowDetails();
-            if (report == null) Status.Text = Texts.ReportFailed(reports.Folder);
+            if (report == null) Status.Text = LiveStatus.Text = Texts.ReportFailed(reports.Folder);
             else if (code != 0 && new CrashWindow(Texts.DemoCrashed, report, DiscordName) { Owner = this }.ShowDialog() == true)
                 reports.Show(report);
         }
