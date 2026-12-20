@@ -406,6 +406,9 @@ void* textureManagerGetTexture(const vc71::string& name);
 int   textureManagerSwapDefaultMipClass(int value);
 int   textureManagerSwapManaged(int value);
 int   textureManagerSwapRecreateMode(int value);
+// [CHOSEN, not recovered] 1: getTexture reads a new texture at once even while a map loads (the
+// loading screen's fonts). Returns the old value, as the three above.
+int   textureManagerSwapReadNow(int value);
 // sub_10018550 - create a code-made 2D texture (depth 1) through the normal create path; `existing`
 // non-null re-creates into that wrapper (the onDeviceReset arm).
 void* textureManagerCreateEmpty(unsigned int w, unsigned int h, unsigned int format,
@@ -494,6 +497,8 @@ int  resourceManagerSwapDefaultPriority(int value);
 int  resourceManagerDefaultPriority();
 // The byte at RM+0x04 (sub_1000D950) - 1 defers file reads during init, 0 after step 16.
 bool resourceManagerIsReady();
+// [CHOSEN, not recovered] True from preLoadLevel until postLoadLevel has swept the textures.
+bool resourceManagerLoadingLevel();
 
 // ShaderManager.cpp - what the effect compiler reads out of it. See those bodies for the offsets.
 struct ShaderManagerDefines

@@ -453,7 +453,11 @@ bool DifFont::load(const char* path)
     // The .dds atlas
     char ddsPath[512];
     ::_snprintf_s(ddsPath, sizeof(ddsPath), _TRUNCATE, "%s.dds", path);
+    // [CHOSEN, not recovered] Read at once even while a map loads: the loading screen draws with
+    // these fonts before the map's textures are read (see TextureManager::getTexture).
+    const int savedReadNow = ::dice::hfe::dx9rend::textureManagerSwapReadNow(1);
     m_atlas = ::dice::hfe::dx9rend::textureManagerGetTexture(vc71::string(ddsPath));
+    ::dice::hfe::dx9rend::textureManagerSwapReadNow(savedReadNow);
 
     // Builds the viewport orthographic projection, with translation in the fourth matrix row.
     void* device = ::dice::hfe::dx9rend::renderDevice();

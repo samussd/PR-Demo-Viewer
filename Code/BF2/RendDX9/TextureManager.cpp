@@ -391,6 +391,10 @@ bool resourceLoadingDeferred()
     return resourceManagerIsReady();
 }
 
+// [CHOSEN, not recovered] textureManagerSwapReadNow's knob (see getTexture). A file-scope value,
+// not a member: the object's size is the original's.
+int s_readNowWhileLoadingMap = 0;
+
 } // anonymous namespace
 
 
@@ -980,7 +984,16 @@ EngineTexture* TextureManager::getTexture(const vc71::string& nameIn)
     tex->usedSuffixedFile = usedSuffix ? 1 : 0;
     tex->priority = resourceManagerDefaultPriority();      // RM+0x10
 
-    if (!resourceLoadingDeferred())                        // sub_1000D950 - RM+0x04 clear
+    // [CHOSEN, not recovered] The original defers every new texture while a map loads. A text
+    // texture is read at once instead: a menu one (mip class 1: the fonts and atlas pages of
+    // MemeTexture.cpp) or one asked for under textureManagerSwapReadNow (the loading screen's
+    // fonts, DifFont::load). The game shows the menu before any map, so its fonts are resident by
+    // then; the demo viewer goes from boot straight into the demo, and a font first used by the
+    // loading screen or the demo bar would draw its letters as blank blocks until the sweep. Map
+    // textures stay deferred.
+    const bool textWhileLoadingMap = (m_defaultMipClass == 1 || s_readNowWhileLoadingMap)
+                                  && resourceManagerLoadingLevel();
+    if (!resourceLoadingDeferred() || textWhileLoadingMap)  // sub_1000D950 - RM+0x04 clear
     {
         tex = loadTextureFromFile(loadName, tex, false, true);
         // nullsub_1(tex) - a no-op in the original too
@@ -1516,6 +1529,13 @@ int textureManagerSwapRecreateMode(int value)
 {
     TextureManager* tm = static_cast<TextureManager*>(g_textureManager);
     return tm ? tm->swapRecreateMode(static_cast<unsigned char>(value)) : 0;
+}
+
+int textureManagerSwapReadNow(int value)
+{
+    const int old = s_readNowWhileLoadingMap;
+    s_readNowWhileLoadingMap = value;
+    return old;
 }
 
 void* textureManagerCreateEmpty(unsigned int w, unsigned int h, unsigned int format,

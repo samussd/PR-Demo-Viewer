@@ -114,6 +114,11 @@ void* textureManagerGetTexture(const vc71::string& name)
     return reinterpret_cast<void*>(1);
 }
 
+int textureManagerSwapReadNow(int)
+{
+    return 0;
+}
+
 void textureManagerEvictFromCache(void*)
 {
 }

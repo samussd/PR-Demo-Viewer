@@ -228,9 +228,15 @@ void ResourceManager::loadAtlases(const std::string& path, bool recursive)
         for (const std::string& name : directories) loadAtlases(path + name + "/", true);
 }
 
+// [CHOSEN, not recovered] Set from preLoadLevel to the end of postLoadLevel's texture sweep, so
+// the texture loader can tell a map's loading from the boot's (the ready flag is set in both). A
+// file-scope flag, not a member: the object's size is the original's.
+namespace { bool s_loadingLevel = false; }
+
 void ResourceManager::preLoadLevel()
 {
     m_ready = 1;
+    s_loadingLevel = true;
     static_cast<geom::IGeometryTemplateManager*>(geom::g_GeometryTemplateManager)->resetTemplateUse();
     // PE calls TextureManager nullsub_4 here: the shipped body is just RET.
     if (readLevelLoadBoolSetting("GSManagedTextures", true)) {
@@ -260,6 +266,7 @@ void ResourceManager::postLoadLevel()
     textureManagerSweep();
     g_system->getWallClockTime();
     m_ready = 0;
+    s_loadingLevel = false;
     if (readLevelLoadBoolSetting("GSManagedTextures", true)) {
         textureManagerRefreshFileSuffix();
     } else {
@@ -301,6 +308,11 @@ bool createResourceManager()
 bool resourceManagerIsReady()
 {
     return g_resourceManager && static_cast<ResourceManager*>(g_resourceManager)->isReady();
+}
+
+bool resourceManagerLoadingLevel()
+{
+    return s_loadingLevel;
 }
 
 void resourceManagerSetReady(unsigned char value)
