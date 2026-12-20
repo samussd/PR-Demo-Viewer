@@ -3422,6 +3422,15 @@ void GameClient::setPause(bool paused)
     if (paused || !isDemoAtEnd())
     {
         m_paused = paused;
+        // [CHOSEN, not recovered] A demo seek needs the world to run: a pause during it waits for its end
+        // (update), and lifting one there also drops the pause the seek was to put back. The demo's own pause
+        // at its end is lifted by a seek back from there, so such a seek ends playing.
+        if (m_demoRecorder && m_demoRecorder->isSeeking())
+        {
+            s_demoSeekRepause = paused;
+            if (paused)
+                return;
+        }
         // [CHOSEN, not recovered] play resumes at the chosen speed; retail always resumes at 100.
         setSimulationRate(paused ? 0 : demoPlaybackSpeed());
     }

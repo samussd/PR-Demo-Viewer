@@ -365,6 +365,8 @@ Found while playing demos of mod content:
   - a device that keeps refusing to come back no longer holds the window: it is asked again each frame;
   - a fence is dropped with its query, so a device lost again during the recovery ends in no crash;
   - loading stops until the device is back, instead of going on without one.
+- **Pausing after the end of the demo:** a demo that plays to its end pauses itself. Going back from there
+  played on, but the pause of the end came back with the seek, and the next press of pause only undid it.
 - **Aiming in first person:** the recording only says that the player aims, and the viewer switched to
   the scope and its zoom at once, so the weapon disappeared while it was being raised. The weapon now goes
   up to the eye first, and the scope and the zoom come after the weapon's own delay.
