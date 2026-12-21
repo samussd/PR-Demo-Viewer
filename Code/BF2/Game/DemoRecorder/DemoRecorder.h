@@ -109,6 +109,8 @@ public:
     // end: the world waits before a tick it does not have (GameClient::update).
     bool isLive() const { return playbackGrows; }
     void readArrived();
+    // [CHOSEN, not recovered] The demo file's size on disk (compressed), 0 when it cannot be read.
+    unsigned long long fileBytes() const;
     bool hasTick(int tick) const;
 
     // [CHOSEN, not recovered] OpenBF2 additions for demo checkpoints. The playback position is the

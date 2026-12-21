@@ -459,6 +459,18 @@ void DemoRecorder::endPlaybackScan()
     playbackGrows = false;
 }
 
+unsigned long long DemoRecorder::fileBytes() const
+{
+#ifdef _WIN32
+    wchar_t wide[1024];
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (MultiByteToWideChar(CP_UTF8, 0, demoConfig.demoFile.c_str(), -1, wide, 1024)
+        && GetFileAttributesExW(wide, GetFileExInfoStandard, &data))
+        return (static_cast<unsigned long long>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+#endif
+    return 0;
+}
+
 // [CHOSEN, not recovered] See the header. Once the demo is over it stays so, and plays as any other.
 void DemoRecorder::readArrived()
 {

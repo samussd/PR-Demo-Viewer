@@ -195,14 +195,21 @@ zlib stream has not ended; after that it is a demo like any other.
 
 - `DemoRecorder` keeps the pass that finds the demo's length open and goes on with it once a second
   (`readArrived`). Playback takes only frames that came whole.
-- The loading pass ends at the newest moment instead of the start. The newest moment to play is 10 s before
-  the last tick that came: a server writes a demo in lumps of a few seconds, and the network adds its own.
+- The loading pass ends at the newest moment instead of the start. The newest moment to play is a cushion
+  behind the moment the server has reached (guessed from the last lump that came and the clock since). A BF2
+  server writes its demo in lumps: it fills a 512 KiB file buffer first, one lump every 10 to 25 s on a full
+  server, and the network adds its own.
+- The cushion follows the lumps: the longest wait between two of them in the last 3 minutes, the one going
+  on included, plus 5 s, at most 60 s (`updateDemoLiveCushion`). Until lumps are seen it guesses from how
+  fast the round grew so far: one 512 KiB lump every so many seconds, 15 to 55, for the first minute (or
+  twice the guess). A view on the newest moment drifts to it at 0.9x while ahead and 1.1x while behind,
+  at the viewer's 1x only, and seeks to it when 30 s behind. The log says `[DEMO] live: cushion N s` when it changes.
 - When there is nothing more to play, the world stands still and the bar says so (`GameClient::update`,
-  `updateDemoLive`); the camera still moves. It goes on once 10 s are there again. A speed above 1x falls
-  back to 1x at the newest moment.
+  `updateDemoLive`); the camera still moves. It goes on once it is a cushion behind the newest moment again,
+  so a longer wait than any before stops it once. A speed above 1x falls back to 1x at the newest moment.
 - The bar has a button for the newest moment (`demo.seekDemoLive`), with a red dot while the view is live.
-  The bar then ends where the view is, so the time reads `25:39 / 25:39` and the 10 s do not look like a
-  delay. After a pause, a slower speed or a seek back, the total goes on from there by the clock.
+  The bar then ends where the view is, so the time reads `25:39 / 25:39` and the cushion does not look like
+  a delay. After a pause, a slower speed or a seek back, the total goes on from there by the clock.
 - Markers, checkpoints and the long smoke of tank rounds are taken from what comes as it is played the first
   time.
 

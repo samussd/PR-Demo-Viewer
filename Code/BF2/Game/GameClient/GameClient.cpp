@@ -444,13 +444,43 @@ bool s_demoSeekRewindWaits = false;
 int* const g_demoTimelinePrepass = Vars::getInt("demo-timeline-prepass", 1);
 // The pass stops this far before the end, so the stream does not run out.
 const int demoTimelinePrepassEndMargin = 30;
-// [CHOSEN, not recovered] A round still on the air (DemoRecorder::isLive). The server writes it and the
-// network brings it in lumps, so its newest moment to play is this long before the last tick that came; a
-// world that ran out of it all the same stands still until that much is there again.
-const int demoLiveCushionTicks = 300;
+// [CHOSEN, not recovered] A round still on the air (DemoRecorder::isLive). The server writes it in lumps
+// (a BF2 server fills a 512 KiB file buffer first: one lump every 10 to 25 s on a full server) and the
+// network brings them on, so the newest moment to play is a cushion behind the moment the server has
+// reached, guessed from the last lump and the clock since. The cushion is the longest wait between lumps of
+// the last minutes, the one going on included, plus a margin; a guess until lumps are seen. A view on the
+// newest moment drifts to it at 0.9x or 1.1x as the cushion changes; a world that ran out all the same
+// stands still until it is a cushion behind again.
 const double demoLiveReadSeconds = 1.0;
 double s_demoLiveReadAt = 0.0;
 bool s_demoLiveWaits = false;
+// The guess, from how fast the round grew so far: one 512 KiB lump every so many seconds, 15 to 55.
+const double demoLiveFirstGapSeconds = 15.0;
+const double demoLiveMaxFirstGapSeconds = 55.0;
+const double demoLiveLumpBytes = 524288.0;
+const double demoLiveFirstGapForSeconds = 60.0;     // how long the guess counts, at least twice it
+const double demoLiveGapWindowSeconds = 180.0;      // how long a wait between lumps counts
+const double demoLiveMarginSeconds = 5.0;
+const double demoLiveMaxCushionSeconds = 60.0;
+const double demoLiveLateReadSeconds = 2.5;         // a read this late (a frame that hung) spoils the wait
+const int demoLiveDriftTicks = 60;                  // this far off the newest moment starts the drift
+const int demoLiveJumpTicks = 900;                  // this far behind it, a live view seeks to it
+struct DemoLiveGap
+{
+    double at;
+    double seconds;
+};
+std::vector<DemoLiveGap> s_demoLiveGaps;
+const void* s_demoLiveRecorder = 0;                 // the demo the cushion is for
+double s_demoLiveStartedAt = -1.0;                  // the first read; -1 = none
+double s_demoLiveArrivedAt = -1.0;                  // the last read that brought ticks; -1 = none
+int s_demoLiveArrivedTick = 0;                      // the last tick that came then
+double s_demoLiveLastReadAt = -1.0;
+bool s_demoLiveReadLate = false;                    // a late read since the last lump
+int s_demoLiveCushionTicks = 600;
+double s_demoLiveFirstGap = demoLiveFirstGapSeconds;
+int s_demoLiveLoggedCushion = -1;
+int s_demoLiveDriftRate = 0;                        // the drift's simulation rate, 90 or 110; 0 = none
 // The round's end as the bar shows it: while the view is live, the time it plays, so the cushion does not
 // read as a delay; else it goes on from there by the clock, never past the newest moment to play. -1 = none.
 // A view this close behind it counts as live.
@@ -461,8 +491,99 @@ bool s_demoLiveNewest = false;
 
 int demoLiveNewestTick(const DemoRecorder* recorder)
 {
-    const int newest = recorder->progressLastTick - demoLiveCushionTicks;
+    int newest = recorder->progressLastTick - s_demoLiveCushionTicks;
+    if (s_demoLiveArrivedAt >= 0.0)
+    {
+        double since = g_system->getWallClockTime() - s_demoLiveArrivedAt;
+        if (since < 0.0)
+            since = 0.0;
+        newest = s_demoLiveArrivedTick + static_cast<int>(since * 30.0) - s_demoLiveCushionTicks;
+    }
+    if (newest > recorder->progressLastTick)
+        newest = recorder->progressLastTick;
     return newest < recorder->progressFirstTick ? recorder->progressFirstTick : newest;
+}
+
+void resetDemoLiveCushion(const DemoRecorder* recorder)
+{
+    s_demoLiveRecorder = recorder;
+    s_demoLiveFirstGap = demoLiveFirstGapSeconds;
+    const double seconds = (recorder->progressLastTick - recorder->progressFirstTick) / 30.0;
+    const unsigned long long bytes = recorder->fileBytes();
+    if (recorder->progressFirstTick >= 0 && seconds >= 20.0 && bytes > 0)
+    {
+        const double gap = demoLiveLumpBytes / (static_cast<double>(bytes) / seconds);
+        s_demoLiveFirstGap = gap < demoLiveFirstGapSeconds ? demoLiveFirstGapSeconds
+            : gap > demoLiveMaxFirstGapSeconds ? demoLiveMaxFirstGapSeconds : gap;
+        std::fprintf(stderr, "[DEMO] live: %.0f KB a second so far, a lump every %.0f s\n",
+                     static_cast<double>(bytes) / seconds / 1024.0, gap);
+        std::fflush(stderr);
+    }
+    s_demoLiveGaps.clear();
+    s_demoLiveStartedAt = -1.0;
+    s_demoLiveArrivedAt = -1.0;
+    s_demoLiveArrivedTick = 0;
+    s_demoLiveLastReadAt = -1.0;
+    s_demoLiveReadLate = false;
+    s_demoLiveCushionTicks = static_cast<int>((s_demoLiveFirstGap + demoLiveMarginSeconds) * 30.0);
+    s_demoLiveLoggedCushion = -1;
+}
+
+// A read of what came: a lump ends the wait since the last one, unless a read in between came late.
+void noteDemoLiveRead(double now, bool arrived, int lastTick)
+{
+    if (s_demoLiveStartedAt < 0.0)
+        s_demoLiveStartedAt = now;
+    if (s_demoLiveLastReadAt < 0.0 || now < s_demoLiveLastReadAt
+        || now - s_demoLiveLastReadAt > demoLiveLateReadSeconds)
+        s_demoLiveReadLate = true;
+    s_demoLiveLastReadAt = now;
+    if (!arrived)
+        return;
+    if (s_demoLiveArrivedAt >= 0.0 && !s_demoLiveReadLate)
+    {
+        DemoLiveGap gap;
+        gap.at = now;
+        gap.seconds = now - s_demoLiveArrivedAt;
+        s_demoLiveGaps.push_back(gap);
+    }
+    s_demoLiveArrivedAt = now;
+    s_demoLiveArrivedTick = lastTick;
+    s_demoLiveReadLate = false;
+}
+
+void updateDemoLiveCushion(double now)
+{
+    const double guessFor = demoLiveFirstGapForSeconds > 2.0 * s_demoLiveFirstGap
+        ? demoLiveFirstGapForSeconds : 2.0 * s_demoLiveFirstGap;
+    double longest = s_demoLiveStartedAt >= 0.0 && now - s_demoLiveStartedAt < guessFor
+        ? s_demoLiveFirstGap : 0.0;
+    size_t kept = 0;
+    for (size_t i = 0; i < s_demoLiveGaps.size(); ++i)
+    {
+        if (now - s_demoLiveGaps[i].at >= demoLiveGapWindowSeconds)
+            continue;
+        if (s_demoLiveGaps[i].seconds > longest)
+            longest = s_demoLiveGaps[i].seconds;
+        s_demoLiveGaps[kept++] = s_demoLiveGaps[i];
+    }
+    s_demoLiveGaps.resize(kept);
+    const double seen = longest;
+    if (s_demoLiveArrivedAt >= 0.0 && now - s_demoLiveArrivedAt > longest)
+        longest = now - s_demoLiveArrivedAt;
+    double cushion = longest + demoLiveMarginSeconds;
+    if (cushion > demoLiveMaxCushionSeconds)
+        cushion = demoLiveMaxCushionSeconds;
+    s_demoLiveCushionTicks = static_cast<int>(cushion * 30.0 + 0.5);
+    // Said when the waits seen change it by a second, not as one goes on.
+    const int said = static_cast<int>((seen + demoLiveMarginSeconds < demoLiveMaxCushionSeconds
+                                       ? seen + demoLiveMarginSeconds : demoLiveMaxCushionSeconds) + 0.5);
+    if (said != s_demoLiveLoggedCushion)
+    {
+        s_demoLiveLoggedCushion = said;
+        std::fprintf(stderr, "[DEMO] live: cushion %d s\n", said);
+        std::fflush(stderr);
+    }
 }
 
 // [CHOSEN, not recovered] A destroyed effect lets go of its particle systems that still have live
@@ -3200,6 +3321,12 @@ void GameClient::seekDemo(float seconds)
     }
     if (recorder->demoSpectatorCamera)
         recorder->demoSpectatorCamera->holdViewForSeek();
+    if (s_demoLiveDriftRate != 0)                        // [CHOSEN] nor does a seek drift
+    {
+        if (g_system->getSimulationRate() == s_demoLiveDriftRate)
+            g_system->setSimulationRate(demoPlaybackSpeed());
+        s_demoLiveDriftRate = 0;
+    }
     if (s_demoLiveWaits)                                 // [CHOSEN] a world that waits is not a paused one
     {
         s_demoLiveWaits = false;
@@ -3244,14 +3371,25 @@ void GameClient::updateDemoLive()
     {
         s_demoLiveEnd = -1.0;
         s_demoLiveNewest = false;
+        s_demoLiveRecorder = 0;                          // the next round on the air starts over
+        if (s_demoLiveDriftRate != 0)
+        {
+            if (g_system->getSimulationRate() == s_demoLiveDriftRate && !m_paused)
+                g_system->setSimulationRate(demoPlaybackSpeed());
+            s_demoLiveDriftRate = 0;
+        }
     }
     if (!recorder || !recorder->isOpenForPlayback())
         return;
+    if (recorder->isLive() && s_demoLiveRecorder != recorder)
+        resetDemoLiveCushion(recorder);
     const double now = g_system->getWallClockTime();
     if (recorder->isLive() && (now - s_demoLiveReadAt >= demoLiveReadSeconds || now < s_demoLiveReadAt))
     {
         s_demoLiveReadAt = now;
+        const int lastBefore = recorder->progressLastTick;
         recorder->readArrived();
+        noteDemoLiveRead(now, recorder->progressLastTick > lastBefore, recorder->progressLastTick);
         if (!recorder->isLive())
         {
             std::fprintf(stderr, "[DEMO] live: the round is over, %d ticks\n",
@@ -3259,8 +3397,14 @@ void GameClient::updateDemoLive()
             std::fflush(stderr);
         }
     }
+    if (recorder->isLive())
+        updateDemoLiveCushion(now);
+    // A world that waits goes on a cushion behind the newest moment: with that much to play, or once the
+    // newest moment has come back to it.
     const int ahead = recorder->progressLastTick - WorldPref::getTickCount();
-    const bool enough = !recorder->isLive() || ahead >= demoLiveCushionTicks;
+    const bool enough = !recorder->isLive() || ahead >= s_demoLiveCushionTicks
+        || (ahead > demoLiveDriftTicks
+            && WorldPref::getTickCount() <= demoLiveNewestTick(recorder) + demoLiveDriftTicks);
     if (s_demoLiveWaits)
     {
         // Someone set the world going (a pause lifted, a speed): it stops again if it still has nothing.
@@ -3274,8 +3418,9 @@ void GameClient::updateDemoLive()
         }
     }
     // Faster than it happens, the demo reaches the newest moment and goes on at the normal speed.
-    else if (!enough && recorder->playbackTickSynced && !recorder->isSeeking()
-             && g_system->getSimulationRate() > 100)
+    else if (recorder->isLive() && recorder->playbackTickSynced && !recorder->isSeeking()
+             && demoPlaybackSpeed() > 100 && g_system->getSimulationRate() > 100
+             && WorldPref::getTickCount() >= demoLiveNewestTick(recorder))
         setSimulationRate(100);
 
     // The end the bar shows, and whether the view is live (see s_demoLiveEnd).
@@ -3286,7 +3431,7 @@ void GameClient::updateDemoLive()
     const int newest = demoLiveNewestTick(recorder);
     if (s_demoLiveEnd >= 0.0)
         s_demoLiveEnd += passed * 30.0;
-    if (s_demoLiveEnd > newest || s_demoLiveEnd < newest - demoLiveCushionTicks)
+    if (s_demoLiveEnd > newest || s_demoLiveEnd < newest - s_demoLiveCushionTicks)
         s_demoLiveEnd = newest;
     if (!recorder->playbackTickSynced || recorder->isSeeking() || s_demoSeekRewindPending)
     {
@@ -3296,14 +3441,45 @@ void GameClient::updateDemoLive()
     }
     const int tick = WorldPref::getTickCount();
     const int rate = g_system->getSimulationRate();
-    if (m_paused || (rate > 0 && rate < 100))
+    // Live until a pause, a slower speed or a seek back; the drift keeps it on the newest moment.
+    if (m_paused || demoPlaybackSpeed() < 100)
         s_demoLiveNewest = false;
-    else if (s_demoLiveNewest)
-        s_demoLiveNewest = newest - tick <= demoLiveCushionTicks;
-    else
+    else if (!s_demoLiveNewest)
         s_demoLiveNewest = tick >= s_demoLiveEnd - demoLiveCatchTicks;
     if (s_demoLiveNewest || s_demoLiveEnd < tick)
         s_demoLiveEnd = tick;
+
+    // The drift: 0.9x while ahead of the newest moment, 1.1x while behind it, at the viewer's 1x only.
+    int drift = 0;
+    if (s_demoLiveNewest && !s_demoLiveWaits && demoPlaybackSpeed() == 100
+        && (rate == 100 || (s_demoLiveDriftRate != 0 && rate == s_demoLiveDriftRate)))
+    {
+        const int off = tick - newest;
+        if (s_demoLiveDriftRate == 90 ? off > 0 : off > demoLiveDriftTicks)
+            drift = 90;
+        else if (s_demoLiveDriftRate == 110 ? off < 0 : off < -demoLiveDriftTicks)
+            drift = 110;
+    }
+    if (drift != s_demoLiveDriftRate)
+    {
+        if (drift != 0)
+        {
+            setSimulationRate(drift);
+            setDemoPlaybackSpeed(100);                   // the viewer's speed stays 1x
+        }
+        else if (rate == s_demoLiveDriftRate)
+            g_system->setSimulationRate(demoPlaybackSpeed());
+        s_demoLiveDriftRate = drift;
+        std::fprintf(stderr, "[DEMO] live: %s\n", drift == 90 ? "0.9x" : drift == 110 ? "1.1x" : "1x");
+        std::fflush(stderr);
+    }
+    // Far behind (a long stop in the network), a live view goes to the newest moment.
+    if (s_demoLiveNewest && !s_demoLiveWaits && newest - tick > demoLiveJumpTicks)
+    {
+        std::fprintf(stderr, "[DEMO] live: %d s behind, to the newest moment\n", (newest - tick) / 30);
+        std::fflush(stderr);
+        seekDemo(static_cast<float>(newest - recorder->progressFirstTick) / 30.0f);
+    }
 }
 // [CHOSEN, not recovered] OpenBF2 addition (IGameClient +0x9C), for the progress bar.
 int GameClient::getDemoLiveState()
