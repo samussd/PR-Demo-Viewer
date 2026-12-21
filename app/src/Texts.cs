@@ -342,6 +342,7 @@ namespace PRDemoViewer
         // Live rounds: the tab Live, and the right panel when a round there is selected.
         public static string LiveTab => T("Live", "Ao vivo", "En vivo", "Прямой эфир");
         public static string LiveAddress => T("Address", "Endereço", "Dirección", "Адрес");
+        public static string LiveAddressPlaceholder => T("address:port", "endereço:porta", "dirección:puerto", "адрес:порт");
         public static string LiveConnect => T("Connect", "Conectar", "Conectar", "Подключиться");
         public static string LiveHistory => T("Addresses used before", "Endereços usados antes", "Direcciones usadas antes", "Использованные адреса");
         public static string LiveHint => T(
@@ -369,13 +370,8 @@ namespace PRDemoViewer
             "Подключено · " + Ru(count, "трансляция", "трансляции", "трансляций"));
         public static string LiveOnAir(long minutes) => T(
             "● LIVE " + minutes + " min", "● AO VIVO " + minutes + " min", "● EN VIVO " + minutes + " min", "● В ЭФИРЕ " + minutes + " мин");
-        public static string LiveOver => T("Over", "Terminada", "Terminada", "Завершена");
         public static string LiveStarted(string time) => T("started " + time, "início " + time, "inicio " + time, "начало " + time);
         public static string LiveViewers(int count) => T(count + " watching", count + " assistindo", count + " viendo", "зрителей: " + count);
-        public static string LiveViewersOf(int count, int limit) => T(
-            count + " watching (limit " + limit + ")", count + " assistindo (limite " + limit + ")",
-            count + " viendo (límite " + limit + ")", "зрителей: " + count + " (лимит " + limit + ")");
-        public static string LiveNoDelay => T("no delay", "sem atraso", "sin retraso", "без задержки");
         public static string LiveDelay(int seconds)
         {
             bool minutes = seconds >= 60 && seconds % 60 == 0;
@@ -383,9 +379,6 @@ namespace PRDemoViewer
             return T("delay " + amount + (minutes ? " min" : " s"), "atraso " + amount + (minutes ? " min" : " s"),
                      "retraso " + amount + (minutes ? " min" : " s"), "задержка " + amount + (minutes ? " мин" : " с"));
         }
-        public static string LiveFull(int count, int limit) => T(
-            "Full (" + count + "/" + limit + "), try again later", "Cheia (" + count + "/" + limit + "), tente mais tarde",
-            "Llena (" + count + "/" + limit + "), inténtalo más tarde", "Мест нет (" + count + "/" + limit + "), попробуйте позже");
         public static string LiveOnAirFor(long minutes) => T(
             "● Live for " + minutes + " min", "● Ao vivo há " + minutes + " min", "● En vivo desde hace " + minutes + " min", "● В эфире " + minutes + " мин");
         public static string LiveCatchingUp(long received, long total) => T(
@@ -394,15 +387,16 @@ namespace PRDemoViewer
         public static string LiveReceiving(long megabytes) => T(
             "● Loading live · " + megabytes + " MB", "● Carregando ao vivo · " + megabytes + " MB",
             "● Cargando en vivo · " + megabytes + " MB", "● Загрузка трансляции · " + megabytes + " МБ");
-        public static string LiveRoundOver => T(
-            "Round over. The complete demo is in Demos.", "Rodada terminada. A demo completa está em \"Demos\".",
-            "Ronda terminada. La demo completa está en \"Demos\".", "Раунд завершён. Полное демо есть во вкладке Demos.");
-        public static string LiveFullRetrying => T(
-            "Full right now; trying again every few seconds...", "Cheia agora; tentando de novo a cada poucos segundos...",
-            "Llena ahora; reintentando cada pocos segundos...", "Сейчас мест нет; повторяем каждые несколько секунд...");
-        public static string LiveTooMany => T(
-            "Too many connections from this network; trying again...", "Conexões demais desta rede; tentando de novo...",
-            "Demasiadas conexiones desde esta red; reintentando...", "Слишком много подключений из этой сети; повторяем...");
+        public static string LiveRoundOver => T("Round over.", "Rodada terminada.", "Ronda terminada.", "Раунд завершён.");
+        public static string LiveLocked => T("password", "com senha", "con contraseña", "с паролем");
+        public static string LivePasswordAsk => T(
+            "This broadcast asks for a password", "Esta transmissão pede uma senha",
+            "Esta transmisión pide una contraseña", "Эта трансляция требует пароль");
+        public static string LivePasswordWrong => T("Wrong password.", "Senha errada.", "Contraseña incorrecta.", "Неверный пароль.");
+        public static string Cancel => T("Cancel", "Cancelar", "Cancelar", "Отмена");
+        public static string LiveRefused => T(
+            "The relay did not accept the connection. Try again later.", "O relay não aceitou a conexão. Tente de novo mais tarde.",
+            "El relay no aceptó la conexión. Inténtalo más tarde.", "Ретранслятор не принял подключение. Попробуйте позже.");
         public static string LiveLost => T(
             "No connection to the relay; trying again...", "Sem conexão com o relay; tentando de novo...",
             "Sin conexión con el relay; reintentando...", "Нет связи с ретранслятором; повторяем...");
@@ -416,7 +410,6 @@ namespace PRDemoViewer
             "Quando o mapa troca, a rodada seguinte do mesmo servidor abre sozinha",
             "Cuando cambia el mapa, la siguiente ronda del mismo servidor se abre sola",
             "Когда сменится карта, следующий раунд того же сервера откроется сам");
-        public static string LiveReceivingTag => T("● loading", "● carregando", "● cargando", "● загрузка");
         public static string LiveWaiting(int percent) => T(
             "Loading... " + percent + "%", "Carregando... " + percent + "%", "Cargando... " + percent + "%", "Загрузка... " + percent + "%");
     }

@@ -22,21 +22,7 @@ namespace PRDemoViewer
         public Demo Demo;
         public string Name { get; set; }
         public string When => Demo.Recorded.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) + "   " +
-                              (Receiving ? Texts.LiveReceivingTag
-                                         : (Minutes == 0 ? "" : Minutes + " min   ") + (Demo.Size / 1048576.0).ToString("0") + " MB");
-
-        // A live round still arriving (MainWindow.Live.cs).
-        bool receiving;
-        public bool Receiving
-        {
-            get { return receiving; }
-            set
-            {
-                if (receiving == value) return;
-                receiving = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(When)));
-            }
-        }
+                              (Minutes == 0 ? "" : Minutes + " min   ") + (Demo.Size / 1048576.0).ToString("0") + " MB";
         public string Where => Demo.ServerShort;
 
         ImageSource picture;
@@ -275,7 +261,7 @@ namespace PRDemoViewer
             FillProfiles();
             string selected = (List.SelectedItem as Row)?.Demo.Path;
             rows.Clear();
-            foreach (Demo demo in Installation.DemoFolders().Concat(LiveFolders()).Where(Directory.Exists)
+            foreach (Demo demo in Installation.DemoFolders().Where(Directory.Exists)
                          .SelectMany(f => Directory.GetFiles(f, "*.bf2demo"))
                          .Select(Demo.Read).Where(d => d != null).OrderByDescending(d => d.Recorded))
                 rows.Add(NewRow(demo));
@@ -305,9 +291,9 @@ namespace PRDemoViewer
 
         Row NewRow(Demo demo)
         {
-            var row = new Row { Demo = demo, Name = pr == null ? demo.Map : pr.MapName(demo.Map), Receiving = IsReceiving(demo.Path) };
+            var row = new Row { Demo = demo, Name = pr == null ? demo.Map : pr.MapName(demo.Map) };
             if (pr != null) LoadThumbnail(row);
-            if (!row.Receiving) LoadDuration(row);       // it is not known before the end
+            LoadDuration(row);
             return row;
         }
 
@@ -464,8 +450,7 @@ namespace PRDemoViewer
             if (LiveShown) { WatchLive(); return; }
             var row = List.SelectedItem as Row;
             if (row == null || !WatchButton.IsEnabled) return;
-            if (row.Receiving) OpenReceived();
-            else Watch(row.Demo, false);
+            Watch(row.Demo, false);
         }
 
         // live: see Game.Open.
@@ -488,14 +473,21 @@ namespace PRDemoViewer
                 MessageBox.Show(this, error.Message, Title);
                 return;
             }
+            gamePath = demo.Path;
             ShowDetails();
             Process running = game;
             int code = await Task.Run(() => { running.WaitForExit(); return running.ExitCode; });
             await Task.WhenAny(messages, Task.Delay(3000));         // its last words are still being written
+            bool closedHere = reopening;
             if (reopening) code = 0;                                // closed by this app, not a crash
             reopening = false;
             string report = await Task.Run(() => reports.End(code));
-            if (game == running) game = null;
+            if (game == running)
+            {
+                game = null;
+                gamePath = null;
+            }
+            if (IsReceived(demo.Path)) OnReceivedClosed(demo.Path, closedHere);
             ShowDetails();
             if (report == null) Status.Text = LiveStatus.Text = Texts.ReportFailed(reports.Folder);
             else if (code != 0 && new CrashWindow(Texts.DemoCrashed, report, DiscordName) { Owner = this }.ShowDialog() == true)

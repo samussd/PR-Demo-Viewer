@@ -16,7 +16,7 @@ using System.Windows.Threading;
 
 namespace PRDemoViewer
 {
-    // A row of the tab Live: a round on the air, or over a short while ago.
+    // A row of the tab Live: a round on the air.
     sealed class LiveRow : INotifyPropertyChanged
     {
         public LiveRound Round;
@@ -29,16 +29,11 @@ namespace PRDemoViewer
             set { picture = value; Changed(nameof(Picture)); }
         }
 
-        public string Badge => Round.finished ? Texts.LiveOver : Texts.LiveOnAir(Round.elapsedSec / 60);
-        public Brush BadgeBrush => Brush(Round.finished ? "Soft" : "Live");
+        public string Badge => Texts.LiveOnAir(Round.elapsedSec / 60);
         public string Line1 => Demo.WithoutVersion(Round.serverName) + " · " + Texts.LiveStarted(Round.StartedLocal.ToString("HH:mm"));
-        public bool Receiving;      // this program is one of its viewers: then "full" is no news
-        bool Full => Round.Full && !Receiving;
-        public string Line2 => Full ? Texts.LiveFull(Round.viewers, Round.limit)
-                                    : Texts.LiveViewers(Round.viewers) + " · " + MainWindow.DelayText(Round.delaySec);
-        public Brush Line2Brush => Brush(Full ? "Warn" : "Soft");
-
-        static Brush Brush(string name) => (Brush)Application.Current.FindResource(name);
+        public string Line2 => Texts.LiveViewers(Round.viewers) + MainWindow.DelayText(Round.delaySec);
+        public Visibility LockShown => Round.locked ? Visibility.Visible : Visibility.Collapsed;
+        public string LockTip => Texts.LiveLocked;
 
         public void Update(LiveRound round)
         {
@@ -49,7 +44,7 @@ namespace PRDemoViewer
         // Every text again, as after a change of language.
         public void Refresh()
         {
-            foreach (string name in new[] { nameof(Badge), nameof(BadgeBrush), nameof(Line1), nameof(Line2), nameof(Line2Brush) })
+            foreach (string name in new[] { nameof(Badge), nameof(Line1), nameof(Line2), nameof(LockShown), nameof(LockTip) })
                 Changed(name);
         }
 
@@ -57,8 +52,10 @@ namespace PRDemoViewer
         public event PropertyChangedEventHandler PropertyChanged;
     }
 
-    // The tab Live: rounds that a relay is carrying while they are played. A round is received into a
-    // file of its own, which the viewer plays from its newest moment while it grows.
+    // The tab Live: rounds that a relay is carrying while they are played; a round over leaves the list. A
+    // round is received into a file of its own, which the viewer plays from its newest moment while it
+    // grows. Nothing is kept: the file goes once it is neither arriving nor in the viewer, and the program
+    // keeps no list of what was watched.
     public partial class MainWindow
     {
         readonly ObservableCollection<LiveRow> liveRows = new ObservableCollection<LiveRow>();
@@ -73,13 +70,26 @@ namespace PRDemoViewer
         bool openWhenCaughtUp;      // Watch was pressed: the viewer opens once the start has arrived
         bool reopening;             // the viewer is being closed to open again: its exit is no crash
         bool receivedLive;          // the round received was on the air when it started: following it makes sense
+        string gamePath;            // the demo the viewer shows, while it is open
+        // The passwords typed for rounds that ask for one, by relay and server: in memory only, gone when the
+        // program closes, so following the next round or coming back after a drop asks nothing.
+        readonly Dictionary<string, string> livePasswords = new Dictionary<string, string>();
+        string openingPath;         // a received round waiting for the viewer before it to close
 
         bool LiveShown => LiveTab.IsChecked == true;
 
         void StartLive()
         {
+            LiveDownload.Clean(data);
+            Closed += (sender, e) =>
+            {
+                download?.Stop();
+                if (download != null && game == null) LiveDownload.Drop(download.Path);    // a viewer still open: the next start
+            };
             LiveList.ItemsSource = liveRows;
-            Address.Text = Setting("relay") ?? Relay.Default;
+            Address.TextChanged += (sender, e) => ShowAddressPlaceholder();
+            Address.Text = Setting("relay") ?? "";
+            HistoryButton.IsEnabled = RelayHistory().Any();
             FollowCheck.IsChecked = Setting("follow") == "on";
             liveTimer.Tick += (sender, e) =>
             {
@@ -96,6 +106,8 @@ namespace PRDemoViewer
         {
             LiveTabText.Text = Texts.LiveTab;
             AddressLabel.Text = Texts.LiveAddress;
+            AddressPlaceholder.Text = Texts.LiveAddressPlaceholder;
+            ShowAddressPlaceholder();
             ConnectButton.Content = Texts.LiveConnect;
             HistoryButton.ToolTip = Texts.LiveHistory;
             AutomationProperties.SetName(HistoryButton, Texts.LiveHistory);
@@ -107,7 +119,11 @@ namespace PRDemoViewer
             ShowLiveStatus();
         }
 
-        public static string DelayText(int seconds) => seconds <= 0 ? Texts.LiveNoDelay : Texts.LiveDelay(seconds);
+        void ShowAddressPlaceholder() =>
+            AddressPlaceholder.Visibility = Address.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // " · delay 10 min" after the viewers; a round sent as it is played says nothing.
+        public static string DelayText(int seconds) => seconds <= 0 ? "" : " · " + Texts.LiveDelay(seconds);
 
         static long Megabytes(long bytes) => (bytes + 524288) / 1048576;
 
@@ -142,12 +158,14 @@ namespace PRDemoViewer
             RefreshLive(Address.Text.Trim());
         }
 
-        IEnumerable<string> RelayHistory() => OneEach((Setting("relays") ?? "").Split('|').Concat(new[] { Relay.Default }));
+        // The addresses that answered before, newest first; there is no address by default.
+        IEnumerable<string> RelayHistory() => OneEach((Setting("relays") ?? "").Split('|'));
 
         void RememberRelay(string typed)
         {
             Save("relay", typed);
             Save("relays", string.Join("|", OneEach(new[] { typed }.Concat((Setting("relays") ?? "").Split('|'))).Take(8)));
+            HistoryButton.IsEnabled = true;
         }
 
         // Ways of typing that lead to the same relay count once: the first one is kept.
@@ -195,10 +213,10 @@ namespace PRDemoViewer
             {
                 listed = true;
                 if (remember != null) RememberRelay(remember);
-                Merge(list.lives ?? new LiveRound[0]);
+                Merge((list.lives ?? new LiveRound[0]).Where(l => !l.finished).ToArray());     // only what is on the air
                 FollowNext();
             }
-            LiveDot.Visibility = listed && liveRows.Any(r => !r.Round.finished) ? Visibility.Visible : Visibility.Collapsed;
+            LiveDot.Visibility = listed && liveRows.Any() ? Visibility.Visible : Visibility.Collapsed;
             ShowLiveStatus();
             if (LiveShown) ShowDetails();
         }
@@ -209,17 +227,14 @@ namespace PRDemoViewer
                 liveRows.Remove(gone);
             for (int i = 0; i < lives.Length; i++)
             {
-                bool receiving = Mine(lives[i]) && download.Running;
                 LiveRow row = liveRows.FirstOrDefault(r => r.Round.id == lives[i].id);
                 if (row == null)
                 {
                     row = NewLiveRow(lives[i]);
-                    row.Receiving = receiving;
                     liveRows.Insert(Math.Min(i, liveRows.Count), row);
                 }
                 else
                 {
-                    row.Receiving = receiving;
                     row.Update(lives[i]);
                     int at = liveRows.IndexOf(row);
                     if (at != i && i < liveRows.Count) liveRows.Move(at, i);
@@ -258,7 +273,7 @@ namespace PRDemoViewer
             else if (!listed) LiveStatus.Text = Texts.LiveConnecting(address);
             else
             {
-                LiveStatus.Text = Texts.LiveConnected(liveRows.Count(r => !r.Round.finished));
+                LiveStatus.Text = Texts.LiveConnected(liveRows.Count);
                 if (liveRows.Count == 0) LiveEmpty.Text = Texts.LiveNone;
             }
         }
@@ -283,11 +298,10 @@ namespace PRDemoViewer
             LiveRound round = row.Round;
             bool mine = Mine(round);
             bool receiving = mine && download.Running;
-            bool complete = mine && download.Complete;
             MapLabel.Text = row.Name;
             WhenLabel.Text = LiveState(round);
             ServerLabel.Text = row.Line1;
-            FileLabel.Text = Texts.LiveViewersOf(round.viewers, round.limit) + " · " + DelayText(round.delaySec);
+            FileLabel.Text = Texts.LiveViewers(round.viewers) + DelayText(round.delaySec) + (round.locked ? " · " + Texts.LiveLocked : "");
             bool hasMap = pr != null && pr.HasMap(round.map);
             string version = Demo.VersionIn(round.serverName);
             if (pr != null && !hasMap) WarningLabel.Text = Texts.MapMissing(row.Name);
@@ -303,7 +317,7 @@ namespace PRDemoViewer
             else
             {
                 WatchButton.Content = game == null ? Texts.Watch : Texts.Running;
-                WatchButton.IsEnabled = hasMap && game == null && (complete || receiving || !round.Full);
+                WatchButton.IsEnabled = hasMap && game == null;
             }
             StopButton.Visibility = receiving ? Visibility.Visible : Visibility.Collapsed;
 
@@ -318,18 +332,18 @@ namespace PRDemoViewer
             {
                 if (download.Complete) return Texts.LiveRoundOver;
                 if (download.Problem == LiveDownload.Trouble.Gone) return Texts.LiveGone;
+                if (download.Problem == LiveDownload.Trouble.Refused) return Texts.LiveRefused;
+                if (download.Problem == LiveDownload.Trouble.Password) return Texts.LivePasswordWrong;
                 if (download.Running)
                     switch (download.Problem)
                     {
-                        case LiveDownload.Trouble.Full: return Texts.LiveFullRetrying;
-                        case LiveDownload.Trouble.TooMany: return Texts.LiveTooMany;
                         case LiveDownload.Trouble.Unreachable: return Texts.LiveLost;
                         default:
                             return download.CaughtUp ? Texts.LiveReceiving(Megabytes(download.Received))
                                                      : Texts.LiveCatchingUp(Megabytes(download.Received), Megabytes(download.FirstSize));
                     }
             }
-            return round.finished ? Texts.LiveOver : Texts.LiveOnAirFor(round.elapsedSec / 60);
+            return Texts.LiveOnAirFor(round.elapsedSec / 60);
         }
 
         // --- Receiving and watching ---
@@ -338,19 +352,58 @@ namespace PRDemoViewer
         {
             var row = LiveList.SelectedItem as LiveRow;
             if (row == null || !WatchButton.IsEnabled) return;
-            if (Mine(row.Round) && (download.Complete || download.Running))
+            if (Mine(row.Round) && (download.Complete || download.Running) && File.Exists(download.Path))
             {
                 if (download.Complete || download.CaughtUp) OpenReceived();
                 return;
             }
+            if (row.Round.locked && PasswordFor(relay, row.Round.server) == null)
+            {
+                string typed = AskLivePassword(row.Round, false);
+                if (typed == null) return;
+                livePasswords[PasswordKey(relay, row.Round.server)] = typed;
+            }
             Receive(row.Round);
+        }
+
+        static string PasswordKey(Uri address, string server) => address.AbsoluteUri + "|" + server;
+
+        string PasswordFor(Uri address, string server)
+        {
+            string password;
+            return livePasswords.TryGetValue(PasswordKey(address, server), out password) ? password : null;
+        }
+
+        // Null when the player gave up.
+        string AskLivePassword(LiveRound round, bool wrong)
+        {
+            var window = new PasswordWindow(Demo.WithoutVersion(round.serverName), wrong) { Owner = this };
+            return window.ShowDialog() == true ? window.Password : null;
+        }
+
+        // The relay did not take the password. Forgotten; asked again at once when the player is waiting for
+        // the round to open, otherwise the next Watch asks (the round's state says why it stopped).
+        void OnWrongPassword()
+        {
+            LiveDownload refused = download;
+            livePasswords.Remove(PasswordKey(refused.Address, refused.Round.server));
+            if (!openWhenCaughtUp || game != null) return;
+            openWhenCaughtUp = false;
+            string typed = AskLivePassword(refused.Round, true);
+            if (typed == null || refused != download || refused.Address != relay) return;
+            livePasswords[PasswordKey(relay, refused.Round.server)] = typed;
+            Receive(refused.Round);
         }
 
         // Starts receiving a round; the viewer opens once what the relay had has arrived.
         void Receive(LiveRound round)
         {
-            download?.Stop();
-            var started = new LiveDownload(relay, round, data);
+            if (download != null)
+            {
+                download.Stop();
+                DropReceived(download.Path);
+            }
+            var started = new LiveDownload(relay, round, data, PasswordFor(relay, round.server));
             download = started;
             receivedLive = !round.finished;
             started.Changed += () => { if (started == download) OnDownloadChanged(); };
@@ -366,45 +419,37 @@ namespace PRDemoViewer
                 openWhenCaughtUp = false;
                 OpenReceived();
             }
-            if (download.Complete)
-            {
-                Fill();             // a whole demo now, with its length
-                FollowNext();
-            }
-            else ShowInDemos();
+            if (download.Complete) FollowNext();
+            if (!download.Running) DropReceived(download.Path);
+            if (!download.Running && download.Problem == LiveDownload.Trouble.Password) OnWrongPassword();
             if (LiveShown) ShowDetails();
         }
 
-        // The round being received, in the tab Demos too.
-        void ShowInDemos()
+        static bool SamePath(string a, string b) => a != null && b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        // A received round goes once it is neither arriving nor in the viewer, nor about to be.
+        void DropReceived(string path)
         {
-            Row row = rows.FirstOrDefault(r => string.Equals(r.Demo.Path, download.Path, StringComparison.OrdinalIgnoreCase));
-            if (row == null && File.Exists(download.Path))
-            {
-                Demo demo = Demo.Read(download.Path);
-                if (demo != null) rows.Insert(0, row = NewRow(demo));
-            }
-            foreach (Row each in rows)
-            {
-                bool receiving = IsReceiving(each.Demo.Path);
-                if (each.Receiving && !receiving)       // stopped: its size and length as it is now
-                {
-                    Demo now = Demo.Read(each.Demo.Path);
-                    if (now != null) each.Demo = now;
-                    LoadDuration(each);
-                }
-                each.Receiving = receiving;
-            }
+            if (path == null) return;
+            if (download != null && download.Running && SamePath(download.Path, path)) return;
+            if (game != null && SamePath(gamePath, path)) return;          // when the viewer closes (Watch)
+            if (SamePath(openingPath, path)) return;
+            LiveDownload.Drop(path);
         }
 
-        bool IsReceiving(string path) =>
-            download != null && download.Running && string.Equals(path, download.Path, StringComparison.OrdinalIgnoreCase);
+        bool IsReceived(string path) =>
+            path != null && path.StartsWith(LiveDownload.Folder(data) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-        // The folders where rounds were received, one per server.
-        IEnumerable<string> LiveFolders()
+        // The viewer has closed on a received round: unless this program closed it to open another, the
+        // player has stopped watching, and the round is no longer received.
+        void OnReceivedClosed(string path, bool closedHere)
         {
-            string folder = LiveDownload.Folder(data);
-            return Directory.Exists(folder) ? Directory.GetDirectories(folder) : new string[0];
+            if (!closedHere && download != null && SamePath(download.Path, path))
+            {
+                openWhenCaughtUp = false;
+                download.Stop();
+            }
+            DropReceived(path);
         }
 
         // Opens the round being received, or received; a viewer still open on the round before it closes first.
@@ -412,11 +457,25 @@ namespace PRDemoViewer
         {
             if (download == null || pr == null) return;
             LiveDownload opening = download;
-            if (game != null) await CloseGame();
+            openingPath = opening.Path;
+            try
+            {
+                if (game != null) await CloseGame();
+            }
+            finally
+            {
+                openingPath = null;
+            }
             if (opening != download) return;
             Demo demo = Demo.Read(opening.Path);
-            if (demo == null) { MessageBox.Show(this, Texts.BadDemo(Path.GetFileName(opening.Path)), Title); return; }
+            if (demo == null)
+            {
+                MessageBox.Show(this, Texts.BadDemo(Path.GetFileName(opening.Path)), Title);
+                DropReceived(opening.Path);
+                return;
+            }
             Watch(demo, !opening.Complete);
+            if (game == null) DropReceived(opening.Path);       // it did not open
         }
 
         // Closes the viewer this program opened, and waits until it is gone.
@@ -437,8 +496,11 @@ namespace PRDemoViewer
         void OnStopLive(object sender, RoutedEventArgs e)
         {
             openWhenCaughtUp = false;
-            download?.Stop();
-            if (download != null) ShowInDemos();
+            if (download != null)
+            {
+                download.Stop();
+                DropReceived(download.Path);
+            }
             ShowDetails();
         }
 

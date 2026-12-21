@@ -136,7 +136,11 @@
             <TextBlock Style="{StaticResource Symbol}" Text="&#xE70D;" FontSize="12"/>
           </Button>
           <TextBlock x:Name="AddressLabel" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0"/>
-          <TextBox x:Name="Address" Style="{StaticResource Field}" KeyDown="OnAddressKey"/>
+          <Grid>
+            <TextBox x:Name="Address" Style="{StaticResource Field}" KeyDown="OnAddressKey"/>
+            <TextBlock x:Name="AddressPlaceholder" Foreground="{StaticResource Soft}" Margin="12,0,0,0" VerticalAlignment="Center"
+                       IsHitTestVisible="False"/>
+          </Grid>
         </DockPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="2,12,0,0">
           <Button x:Name="RetryButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="10,4" Margin="8,0,0,0"
@@ -155,12 +159,15 @@
                   <Border Width="112" Height="63" Background="{StaticResource Line}">
                     <Image Source="{Binding Picture}" Stretch="UniformToFill"/>
                   </Border>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" Foreground="{Binding BadgeBrush}" FontSize="12"
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding Badge}" Foreground="{StaticResource Live}" FontSize="12"
                              FontWeight="SemiBold" Margin="8,4,0,0"/>
+                  <TextBlock DockPanel.Dock="Right" Style="{StaticResource Symbol}" Text="&#xE72E;" FontSize="12"
+                             Foreground="{StaticResource Soft}" Margin="8,6,0,0" VerticalAlignment="Top"
+                             Visibility="{Binding LockShown}" ToolTip="{Binding LockTip}"/>
                   <StackPanel Margin="14,2,0,0">
                     <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="{Binding Line1}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Line2}" Foreground="{Binding Line2Brush}" FontSize="12" Margin="0,2,0,0"
+                    <TextBlock Text="{Binding Line2}" Foreground="{StaticResource Soft}" FontSize="12" Margin="0,2,0,0"
                                TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
                 </DockPanel>
