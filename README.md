@@ -90,6 +90,7 @@ Some servers broadcast their rounds while they are played, and their owners publ
 
 Server owners: the programs that send the rounds and pass them on to viewers are in
 [PR Live](https://github.com/samussd/PR-Live), with the protocol for anyone who wants to write their own.
+How the tab works and what it needs from a relay: [docs/live.md](docs/live.md).
 
 ## Controls
 

@@ -14,6 +14,7 @@ contribution workflow and validation requirements.
 | Recovery prerequisites, contribution rules and validation | [Development guide](development.md) |
 | Editor console commands and script undo | [Editor console guide](editor-console.md) |
 | Experimental demo viewer (this branch) | [Demo viewer](demo-viewer.md) |
+| Live rounds: the app, what it needs from a relay, the engine | [Live rounds](live.md) |
 
 [AGENTS.md](../AGENTS.md) is the working policy. Third-party documentation stays with its
 dependency under `Code/BF2/External/`. The validation commands are in the development guide,
