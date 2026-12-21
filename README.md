@@ -1,7 +1,7 @@
 # PR Demo Viewer
 
-Watch the [Project Reality: BF2](https://www.realitymod.com/) demos you have already recorded, on
-Windows, without opening the game itself.
+Watch the [Project Reality: BF2](https://www.realitymod.com/) demos you have already recorded, and
+rounds still being played on servers that broadcast them, on Windows, without opening the game itself.
 
 ![A demo in third person with the progress bar, the demo controls and the list of players open](docs/demo-viewer.jpg)
 
@@ -19,9 +19,10 @@ Windows, without opening the game itself.
 - Field of view slider, fog levels, the followed player's line of sight, and players shown through walls.
 - Everybody's names and health bars over the players and the vehicles, up to the distance you choose.
 - The bar's buttons say what they are called under the pointer, and what they do after two seconds there.
+- Live rounds: watch a round while it is played, on servers that broadcast it (tab **Live**).
 - English, Portuguese, Spanish and Russian, in the window and on the progress bar.
 
-It only plays demos: the game in it cannot join or host a server.
+It only plays demos, recorded or live: the game in it cannot join or host a server.
 
 **Unofficial.** Not affiliated with the Project Reality team or with EA. You need your own Project
 Reality installation: the program reads the maps and models from there and never changes it.
@@ -68,6 +69,27 @@ graphics settings and a summary of the computer, the demo and how it ended. Noth
 - **Settings > Open problem reports** opens their folder, with the newest one selected.
 
 A report names the graphics card, the processor and the memory. Its crash file may include the Windows user name.
+
+## Live rounds
+
+Some servers broadcast their rounds while they are played, and their owners publish an address for it.
+
+1. In the tab **Live**, type the address (for example `live.example.com` or `203.0.113.5:8095`) and click
+   **Connect**. A name is reached over HTTPS and an IP address over HTTP; type `http://` or `https://`
+   in front to choose.
+2. Pick a round and click **Watch**. The round so far comes first, then it plays as it arrives.
+
+- **How far behind:** from a few seconds to a minute behind the game, depending on how often the server
+  writes its demo, plus the delay its owner sets. Public servers should have a delay of several minutes,
+  so that what viewers see is of no use to anyone playing.
+- **The newest moment** is the end of the bar. **End** goes back to it after a pause or a jump.
+- **Follow the next round** opens the same server's next round when the map changes.
+- **A lock** means the server asks for a password. You type it once, and it is kept only until the
+  program closes.
+- **Nothing is kept:** a live round is deleted when you stop watching it or close the program.
+
+Server owners: the programs that send the rounds and pass them on to viewers are in
+[PR Live](https://github.com/samussd/PR-Live), with the protocol for anyone who wants to write their own.
 
 ## Controls
 
