@@ -122,6 +122,7 @@ namespace io { extern IBase* inputManager; }       // ds:0x8AC8CA4 - Core/Global
 
 } // namespace hfe
 namespace anim { extern float g_demoRagDollNetWait; }   // [CHOSEN] RagDoll.cpp
+namespace anim { extern bool g_demoRagDollFallAfterExit; }   // [CHOSEN] RagDoll.cpp
 } // namespace dice
 
 // C-linkage GameSpy response builder. Local declaration avoids SDK macro/header
@@ -1330,6 +1331,7 @@ bool GameClient::update(int steps, float dt)
         const double seekBatchStart = seeking ? g_system->getWallClockTime() : 0.0;
         world::g_demoLocalRagDolls = seeking;                                // [CHOSEN]
         anim::g_demoRagDollNetWait = demoPlaying ? demoRagDollNetWaitSeconds : 0.0f;   // [CHOSEN]
+        anim::g_demoRagDollFallAfterExit = demoPlaying;                       // [CHOSEN]
         world::g_demoSeekEngineStarts = seeking;                             // [CHOSEN]
         world::g_demoSeekZoomAtOnce = seeking;                               // [CHOSEN]
         if (demoPlaying)

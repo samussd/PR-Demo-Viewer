@@ -356,7 +356,9 @@ Found while playing demos of mod content:
   `windAgingFactor` (the renderer had the values, nothing set them).
 - **Ragdolls in demos:** a client ragdoll waits for the server's first ragdoll state, and a demo
   may carry none for a death, so the body stood in its last pose. During playback it now waits at
-  most 0.5 s, then falls on its own; a state that comes later still takes over.
+  most 0.5 s, then falls on its own; a state that comes later still takes over. A body whose player
+  left it (a give-up; PR's gungame forces one in the tick after every death) stopped where it was,
+  often still standing, until the server removed it; during playback it keeps falling.
 - **Networking:**
   - `BitStream::writeBits` never reads past the source field;
   - net update records carried forward in `Player`, `ScoreManager` and `SpawnGroup`;

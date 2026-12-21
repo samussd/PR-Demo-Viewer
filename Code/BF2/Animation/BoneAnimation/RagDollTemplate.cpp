@@ -32,6 +32,8 @@ namespace anim {
 
 RagDollTemplate* g_ragDollTemplate = 0;
 
+extern bool g_demoRagDollFallAfterExit;   // [CHOSEN] RagDoll.cpp
+
 namespace {
 
 
@@ -211,7 +213,7 @@ void RagDollTemplate::updateInstances(bool sortFromViewer, const hfe::Vec3& view
         RagDoll* instance = it->second;
 
         // Reset update mode even when the ragdoll is disabled.
-        const bool disabled = instance->m_exited;
+        const bool disabled = instance->m_exited && !g_demoRagDollFallAfterExit;   // [CHOSEN] demo
         instance->m_updateMode = 0;
         if (disabled)
             continue;

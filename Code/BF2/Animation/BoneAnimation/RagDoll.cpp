@@ -65,6 +65,13 @@ namespace anim {
 // close later - until a seek rebuilt it.
 float g_demoRagDollNetWait = 0.0f;
 
+// [CHOSEN, not recovered] Demo playback (GameClient sets it every tick): a ragdoll whose soldier
+// was left (Soldier::exit and exitPlayer set m_exited) keeps simulating. Retail stops it where it
+// is. A give-up in the tick after the death (PR's gungame forces one after every death) comes
+// before the ragdoll has fallen at all, and the body stood in its first pose until the server
+// removed it.
+bool g_demoRagDollFallAfterExit = false;
+
 namespace {
 
 using hfe::Vars;
@@ -1228,7 +1235,7 @@ const Vec3& RagDoll::update(float dt)
     if (m_template->m_distanceConstraints.empty())
         return m_position;
 
-    if (scaled < 0.0f || m_exited)
+    if (scaled < 0.0f || (m_exited && !g_demoRagDollFallAfterExit))   // [CHOSEN] demo: see the flag
     {
         m_position = getCenter().m_position;
         return m_position;
