@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -301,7 +302,12 @@ namespace PRDemoViewer
             MapLabel.Text = row.Name;
             WhenLabel.Text = LiveState(round);
             ServerLabel.Text = row.Line1;
-            FileLabel.Text = Texts.LiveViewers(round.viewers) + DelayText(round.delaySec) + (round.locked ? " · " + Texts.LiveLocked : "");
+            FileLabel.Text = Texts.LiveViewers(round.viewers) + DelayText(round.delaySec);
+            if (round.locked)       // the server asks for a password: the list's lock, and no words
+            {
+                FileLabel.Inlines.Add(new Run("  "));
+                FileLabel.Inlines.Add(new Run(((char)0xE72E).ToString()) { FontFamily = new FontFamily("Segoe MDL2 Assets"), ToolTip = Texts.LiveLocked });
+            }
             bool hasMap = pr != null && pr.HasMap(round.map);
             string version = Demo.VersionIn(round.serverName);
             if (pr != null && !hasMap) WarningLabel.Text = Texts.MapMissing(row.Name);
